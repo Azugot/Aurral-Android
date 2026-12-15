@@ -1,0 +1,656 @@
+package dev.aurral.android
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import java.io.IOException
+import java.net.SocketTimeoutException
+import java.net.ConnectException
+import java.net.UnknownHostException
+import java.net.NoRouteToHostException
+import javax.net.ssl.SSLPeerUnverifiedException
+import org.json.JSONException
+import javax.net.ssl.SSLException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+enum class Tab(val title: String) { DISCOVER("Descobrir"), LIBRARY("Biblioteca"), ACTIVITY("Atividade"), SEARCH("Buscar") }
+
+data class Screen(
+    val server: Server? = null,
+    val session: Session? = null,
+    val busy: Boolean = false,
+    val error: String? = null,
+    val query: String = "",
+    val favorites: Boolean = false,
+    val tracks: List<Track> = emptyList(),
+    val next: Int? = null,
+    val tab: Tab = Tab.LIBRARY,
+    val kind: String = "tracks",
+    val parent: CardItem? = null,
+    val mix: MusicList? = null,
+    val lists: List<MusicList> = emptyList(),
+    val groups: List<SavedGroup> = emptyList(),
+    val group: Int = -1,
+    val savedDates: Map<String,Long> = emptyMap(),
+    val bytes: Long = 0,
+    val unavailable: Int = 0,
+    val cards: List<CardItem> = emptyList(),
+    val shelves: List<Shelf> = emptyList(),
+    val picks: List<Suggestion> = emptyList(),
+    val local: Results = Results(),
+    val catalog: Results = Results(),
+)
+
+fun message(error: Exception): String = when (error) {
+    is InvalidAddress -> "Informe o endereço do servidor, sem usuário, senha ou parâmetros."
+    is InvalidCode -> "O código de pareamento deve ter 10 caracteres."
+    is PublicHttp -> "Use HTTPS para domínios e endereços públicos. HTTP só é aceito com IP privado."
+    is InvalidRoute -> "Para o DNS manual, informe um domínio HTTPS e o IPv4 privado do proxy, sem porta."
+    is Incompatible -> "Servidor incompatível. Use o Aurral com API v2."
+    is HttpError -> when (error.status) {
+        401 -> "Credenciais inválidas ou código expirado."
+        403 -> "Acesso negado. Confira suas permissões ou use o pareamento."
+        429 -> "Muitas tentativas. Aguarde antes de tentar novamente."
+        in 300..399 -> "Use o endereço HTTPS final, sem redirecionamento."
+        else -> "O servidor respondeu com erro ${error.status}."
+    }
+    is UnknownHostException -> "O Android não resolveu o domínio. Confira o DNS da VPN ou informe o IP do proxy em DNS manual."
+    is NoRouteToHostException -> "Sem rota até o servidor. Confira o Wi-Fi e se a VPN inclui o Aurral."
+    is ConnectException -> "Não foi possível abrir a conexão. Confira o IP, a porta e o acesso pela VPN."
+    is SSLPeerUnverifiedException -> "O certificado HTTPS não corresponde ao domínio informado."
+    is SSLException -> "Falha no HTTPS. Confira o protocolo, a porta e a autoridade do certificado no Android."
+    is JSONException -> "A resposta não é a esperada da API do Aurral. Verifique o endereço e o proxy."
+    is SocketTimeoutException -> "O servidor demorou para responder."
+    is IOException -> "Conexão interrompida (${error.javaClass.simpleName}). Confira a rede e o proxy."
+    is IllegalArgumentException -> "Confira os dados informados."
+    else -> "Não foi possível concluir a operação. Tente novamente."
+}
+
+class LibraryModel(application: Application) : AndroidViewModel(application) {
+    val listArt = androidx.compose.runtime.mutableStateMapOf<String,List<Track>>()
+    private val previews = kotlinx.coroutines.sync.Semaphore(2)
+    suspend fun preview(list: MusicList) {
+        val session = app.session ?: return
+        if (listArt.containsKey(list.id) || list.size == 0) return
+        previews.acquire()
+        try {
+            val result = app.api.contents(session,list)
+            if (app.session === session && !listArt.containsKey(list.id))
+                listArt[list.id] = result.playable.filter { it.cover.isNotBlank() }.distinctBy { it.cover }.take(4)
+        } catch (e: CancellationException) { throw e }
+        catch (_: Exception) { /* The playlist can still be opened manually. */ }
+        finally { previews.release() }
+    }
+    private val app = application as Aurral
+    private val store = SessionStore(app)
+    private val state = MutableStateFlow(Screen(busy = true))
+    val screen = state.asStateFlow()
+    private var job: Job? = null
+    private val history = ArrayDeque<Screen>()
+    private val tabs = mutableMapOf<Tab, Screen>()
+    private val notices = Channel<String>(Channel.BUFFERED)
+    val messages = notices.receiveAsFlow()
+    private val sending = MutableStateFlow(setOf<String>())
+    val pending = sending.asStateFlow()
+    private val sent = MutableStateFlow(setOf<String>())
+    val requested = sent.asStateFlow()
+
+    private val slots = kotlinx.coroutines.sync.Semaphore(2)
+    private val downloads = mutableMapOf<String, Job>()
+
+    private var batch: Job? = null
+    val saved = MutableStateFlow<Map<String,Boolean>>(emptyMap())
+    private suspend fun updateGroups(session: Session) {
+        val (known,index) = withContext(Dispatchers.IO) {
+            val files = Offline(app.noBackupFilesDir,session)
+            files.savedGroups() to files.index(files.list().map { it.first })
+        }
+        if (app.session === session) {
+            saved.value = known
+            app.downloaded.value = index
+        }
+    }
+    val progress = MutableStateFlow("")
+    val disconnected = MutableStateFlow(false)
+    private val net = app.getSystemService(android.net.ConnectivityManager::class.java)
+    private val callback = object : android.net.ConnectivityManager.NetworkCallback() {
+        override fun onLost(network: android.net.Network) { checkNetwork() }
+        override fun onAvailable(network: android.net.Network) { checkNetwork() }
+    }
+    private var probe: Job? = null
+    private fun checkNetwork() {
+        viewModelScope.launch {
+            probe?.cancel()
+            probe = viewModelScope.launch {
+                delay(350)
+                val session = app.session
+                if (session != null && session.url.host !in setOf("localhost","127.0.0.1")) {
+                    val lost = try { !reachable(session) } catch (_: HttpError) { false }
+                    if (app.session === session) {
+                        if (lost && !disconnected.value) enterOffline()
+                        setOffline(lost)
+                    }
+                }
+            }
+        }
+    }
+    private suspend fun reachable(session: Session): Boolean {
+        if (!app.connected(session)) return false
+        return try {
+            kotlinx.coroutines.withTimeoutOrNull(3500) { app.api.verify(session); true } ?: false
+        } catch (e: HttpError) { throw e }
+        catch (_: IOException) { false }
+    }
+    private fun setOffline(value: Boolean) {
+        disconnected.value = value
+        app.api.assets?.offline = value
+    }
+    private fun enterOffline() {
+        history.clear()
+        tabs.remove(Tab.LIBRARY)
+        batch?.cancel()
+        show(fresh(Tab.LIBRARY).copy(kind = "offline"))
+    }
+    fun reconnect() {
+        val session = app.session ?: return
+        viewModelScope.launch {
+            val ok = try { reachable(session) } catch (_: HttpError) { false }
+            if (app.session === session) {
+                setOffline(!ok)
+                if (ok) show(fresh(Tab.LIBRARY)) else notices.send("Servidor ainda indisponível.")
+            }
+        }
+    }
+    override fun onCleared() {
+        runCatching { net?.unregisterNetworkCallback(callback) }
+        super.onCleared()
+    }
+    private fun clearNavigation() {
+        probe?.cancel()
+        batch?.cancel()
+        saved.value = emptyMap()
+        progress.value = ""
+        disconnected.value = false
+        downloads.values.toList().forEach { it.cancel() }
+        downloads.clear()
+        history.clear()
+        tabs.clear()
+        listArt.clear()
+        sent.value = emptySet()
+        sending.value = emptySet()
+    }
+
+    init {
+        net?.registerDefaultNetworkCallback(callback)
+        perform(Screen()) {
+            val session = app.session ?: withContext(Dispatchers.IO) { store.read() }
+            if (session == null) state.value = Screen()
+            else {
+                app.session = session
+                updateGroups(session)
+                state.value = Screen(session = session, busy = true)
+                setOffline(!reachable(session))
+                if (disconnected.value) {
+                    state.value = Screen(session = session, kind = "offline")
+                    load()
+                    notices.send("Servidor indisponível. Mostrando músicas offline.")
+                    return@perform
+                }
+                load()
+            }
+        }
+    }
+
+    private fun perform(start: Screen, action: suspend () -> Unit) {
+        job?.cancel()
+        state.value = start.copy(busy = true, error = null)
+        job = viewModelScope.launch {
+            try {
+                action()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                if (error is HttpError && error.status == 401 && app.session != null) {
+                    clearNavigation()
+                    synchronized(app) { app.session = null }
+                    withContext(Dispatchers.IO) { store.clear() }
+                    state.value = Screen(error = "Sessão expirada. Conecte-se de novo.")
+                } else state.value = state.value.copy(busy = false, error = message(error))
+            }
+        }
+    }
+
+    fun connect(address: String, routeIp: String) = perform(Screen()) {
+        val base = serverUrl(address)
+        val server = try {
+            app.api.bootstrap(base, routeIp.trim().ifEmpty { null })
+        } catch (error: HttpError) {
+            if (error.status !in listOf(401, 403, 404)) throw error
+            state.value = Screen(error = "A API de conexão respondeu HTTP ${error.status}. Confira o endereço e as regras do proxy.")
+            return@perform
+        }
+        state.value = Screen(server = server)
+    }
+
+    fun localAccess() {
+        val server = state.value.server ?: return
+        val username = server.localUsername ?: return
+        perform(state.value) {
+            val session = Session(server.url, username, null, server.routeIp)
+            app.api.verify(session)
+            openLibrary(session)
+        }
+    }
+
+    private suspend fun openLibrary(session: Session) {
+        withContext(Dispatchers.IO) { store.save(session) }
+        app.session = session
+        updateGroups(session)
+        state.value = Screen(session = session, busy = true)
+        load()
+    }
+
+    fun back() {
+        job?.cancel()
+        state.value = Screen()
+    }
+
+    fun signIn(username: String, secret: String, pairing: Boolean) {
+        val server = state.value.server ?: return
+        perform(state.value) {
+            val session = if (pairing) app.api.pair(server, secret)
+                else app.api.login(server, username, secret)
+            openLibrary(session)
+        }
+    }
+
+    fun signOut() {
+        val previous = app.session ?: return
+        val assets = app.api.assets
+        viewModelScope.launch(Dispatchers.IO) { Offline(app.noBackupFilesDir, previous).clear(); assets?.clear() }
+        clearNavigation()
+        synchronized(app) { app.session = null }
+        perform(Screen()) {
+            withContext(Dispatchers.IO) { store.clear() }
+            state.value = Screen()
+        }
+        viewModelScope.launch {
+            try { app.api.logout(previous) } catch (_: IOException) { /* Already signed out locally. */ }
+            catch (_: org.json.JSONException) { /* No local credentials remain. */ }
+        }
+    }
+
+    private fun fresh(tab: Tab = state.value.tab) = Screen(session = app.session, tab = tab)
+
+    private fun show(screen: Screen, typing: Boolean = false) {
+        perform(screen) {
+            if (typing && screen.query.isNotBlank()) delay(300)
+            load()
+        }
+    }
+
+    private fun restore(screen: Screen) {
+        job?.cancel()
+        if (screen.busy) refresh(screen) else state.value = screen
+    }
+
+    fun select(tab: Tab, query: String? = null) {
+        val root = history.firstOrNull() ?: state.value
+        tabs[root.tab] = root
+        history.clear()
+        if (query != null) show(fresh(tab).copy(query = query))
+        else tabs[tab]?.let(::restore) ?: show(fresh(tab))
+    }
+
+    fun findAlbum(title: String) {
+        val root = history.firstOrNull() ?: state.value
+        tabs[root.tab] = root
+        history.clear()
+        show(fresh(Tab.LIBRARY).copy(kind = "albums", query = title))
+    }
+
+    fun open(item: CardItem) {
+        history.addLast(state.value)
+        show(fresh().copy(kind = if (item.artist) "albums" else "tracks", parent = item))
+    }
+
+    fun openList(list: MusicList) {
+        history.addLast(state.value)
+        show(fresh().copy(kind = "lists", mix = list))
+    }
+
+    fun up() {
+        history.removeLastOrNull()?.let(::restore)
+    }
+
+    fun refresh(screen: Screen = state.value) = show(fresh(screen.tab).copy(
+        parent = screen.parent, mix = screen.mix, group = screen.group, kind = screen.kind, query = screen.query, favorites = screen.favorites))
+
+    fun search(query: String) = show(fresh().copy(query = query, group = state.value.group, kind = state.value.kind,
+        favorites = state.value.favorites), typing = true)
+
+    fun filter(kind: String, favorites: Boolean) =
+        show(fresh().copy(query = if (kind == "offline") "" else state.value.query, favorites = favorites, kind = kind))
+    fun chooseGroup(index: Int) = show(fresh().copy(kind = "offline",group = index))
+
+    fun more() {
+        val current = state.value
+        if (!current.busy && current.next != null) perform(current) { load() }
+    }
+
+    private suspend fun load() {
+        val current = state.value
+        val session = current.session ?: return
+        if (current.tab == Tab.ACTIVITY) {
+            state.value = current.copy(busy = false)
+            return
+        }
+        if (current.kind == "offline") {
+            val (entries, groups, dates) = withContext(Dispatchers.IO) {
+                val files = Offline(app.noBackupFilesDir,session)
+                val all = files.list()
+                val songs = all.map { it.first }
+                Triple(all,files.localGroups(songs),files.savedDates(songs))
+            }
+            val group = current.group.takeIf { it in groups.indices } ?: -1
+            val matches = (groups.getOrNull(group)?.tracks ?: entries.map { it.first }).filter {
+                (it.title + " " + it.artist + " " + it.album).contains(current.query.trim(), true)
+            }
+            state.value = current.copy(busy = false, tracks = matches, groups = groups, group = group, savedDates = dates, bytes = entries.sumOf { it.second })
+            return
+        }
+        if (current.kind == "lists") {
+            state.value = if (current.mix == null) {
+                val lists = app.api.lists(session).filter { it.name.contains(current.query.trim(), true) }
+                current.copy(busy = false, lists = lists)
+            } else {
+                val result = app.api.contents(session, current.mix)
+                result.playable.filter { it.id > 0 }.forEach {
+                    app.playlistAliases[it.stream(session.url).toString()] = it.id.toString()
+                }
+                listArt[current.mix.id] = result.playable.distinctBy { it.cover }.take(4)
+                current.copy(busy = false, tracks = result.playable, unavailable = result.unavailable)
+            }
+            return
+        }
+        if (current.parent == null && current.tab == Tab.DISCOVER) {
+            return coroutineScope {
+                val picks = async { secondary { app.api.discovery(session) } }
+                val rails = app.api.home(session)
+                state.value = current.copy(shelves = rails)
+                val results = picks.await()
+                state.value = state.value.copy(busy = false, picks = results.orEmpty(),
+                    error = if (results == null) "Recomendações indisponíveis." else null)
+            }
+        }
+        if (current.parent == null && current.tab == Tab.SEARCH) {
+            val term = current.query.trim()
+            if (term.isEmpty()) {
+                state.value = current.copy(busy = false)
+                return
+            }
+            return coroutineScope {
+                val remote = async { secondary { app.api.searchResults(session, term, false) } }
+                val local = secondary { app.api.searchResults(session, term, true) } ?: Results(unavailable = true)
+                state.value = current.copy(local = local, tracks = local.tracks)
+                val catalog = remote.await() ?: Results(unavailable = true)
+                state.value = state.value.copy(
+                    busy = false, catalog = catalog, tracks = (local.tracks + catalog.tracks).distinctBy { it.id },
+                    error = when {
+                        local.unavailable && catalog.unavailable -> "Não foi possível pesquisar. Verifique a conexão."
+                        local.unavailable -> "Pesquisa na biblioteca indisponível."
+                        catalog.unavailable -> "Catálogo externo indisponível."
+                        else -> null
+                    })
+            }
+        }
+        val page = app.api.library(session, current.query, current.next ?: 1,
+            current.favorites, current.kind, current.parent)
+        state.value = state.value.copy(
+            busy = false,
+            tracks = (state.value.tracks + page.tracks).distinctBy { it.id },
+            cards = (current.cards + page.cards).distinctBy { it.id },
+            next = if (page.hasMore) page.number + 1 else null
+        )
+    }
+
+    private suspend fun <T> secondary(block: suspend () -> T): T? = try {
+        block()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        if (e is HttpError && e.status == 401) throw e
+        null
+    }
+
+    private fun submit(key: String, action: suspend (Session) -> String?) {
+        val session = app.session ?: return
+        if (key in sending.value) return
+        sending.value += key
+        viewModelScope.launch {
+            try {
+                val info = action(session)
+                if (info != null && app.session === session) notices.send(info)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (app.session === session) notices.send(message(e))
+            } finally {
+                if (app.session === session) sending.value -= key
+            }
+        }
+    }
+
+    fun favorite(track: Track) {
+        val key = track.favoriteKey ?: return
+        submit(key) { session ->
+            val add = !track.favorite
+            app.api.favorite(session, key, add)
+            if (app.session !== session) return@submit null
+            // Requery saved views when returning to them, especially filtered favorites.
+            tabs.remove(Tab.LIBRARY)
+            for (i in history.indices) history[i] = history[i].copy(busy = true)
+            val current = state.value
+            state.value = current.copy(tracks = current.tracks.mapNotNull {
+                when {
+                    it.favoriteKey != key -> it
+                    !add && current.favorites -> null
+                    else -> it.copy(favorite = add)
+                }
+            })
+            if (!add && current.favorites && current.next != null) refresh()
+            null
+        }
+    }
+
+    fun offline(track: Track, remove: Boolean) {
+        val session = app.session ?: return
+        if (batch?.isActive == true) return
+        val kbps = downloadQuality
+        val key = "save:" + track.key
+        downloads[key]?.let { it.cancel(); return }
+        sending.value += key
+        val task = viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+            try {
+                val files = Offline(app.noBackupFilesDir, session)
+                if (remove) withContext(Dispatchers.IO) {
+                    files.remove(track)
+                    app.api.assets?.unpin(track,files.list().map { it.first })
+                }
+                else {
+                    slots.acquire()
+                    try { files.download(app.api, session, track,kbps); withContext(Dispatchers.IO) { files.keepSingle(track) }; app.api.assets?.pin(track) } finally { slots.release() }
+                }
+                if (app.session === session) {
+                    withContext(kotlinx.coroutines.NonCancellable) { updateGroups(session) }
+                    if (tabs[Tab.LIBRARY]?.kind == "offline") tabs.remove(Tab.LIBRARY)
+                    if (state.value.kind == "offline") refresh()
+                    notices.send(if (remove) "Cópia local removida." else "Disponível offline · " + track.title)
+                }
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) {
+                if (app.session === session) notices.send("Falha ao salvar ou remover. Confira a conexão e o espaço livre.")
+            } finally {
+                if (app.session === session) {
+                    sending.value -= key
+                    downloads.remove(key)
+                }
+            }
+        }
+        downloads[key] = task
+        task.start()
+    }
+
+    private val storage = app.getSharedPreferences("storage",0)
+    val compact = MutableStateFlow(storage.getBoolean("compact",false))
+    val quality = MutableStateFlow(storage.getInt("kbps",96).takeIf { it in downloadRates } ?: 96)
+    private val downloadQuality get() = quality.value.takeIf { compact.value }
+
+    fun setQuality(kbps: Int) {
+        require(kbps in downloadRates)
+        quality.value = kbps
+        storage.edit().putInt("kbps",kbps).apply()
+    }
+
+    fun setCompact(value: Boolean) {
+        compact.value = value
+        storage.edit().putBoolean("compact",value).apply()
+    }
+
+    val compressionReport = MutableStateFlow("")
+    fun compressDownloads() {
+        val session = app.session ?: return
+        if (batch?.isActive == true || downloads.isNotEmpty()) {
+            notices.trySend("Aguarde os downloads em andamento.")
+            return
+        }
+        batch = viewModelScope.launch {
+            val files = Offline(app.noBackupFilesDir,session)
+            val kbps = quality.value
+            var savedBytes = 0L
+            var changed = 0
+            val skipped = mutableMapOf<Skip,Int>()
+            try {
+                val songs = withContext(Dispatchers.IO) { files.list() }
+                songs.forEachIndexed { i, (song, _) ->
+                    progress.value = "Compactando · ${i+1} de ${songs.size} · ${song.title}"
+                    val bytes = files.compress(song,kbps) { skipped[it] = (skipped[it] ?: 0) + 1 }
+                    if (bytes > 0) {
+                        savedBytes += bytes
+                        changed++
+                    }
+                }
+                val space = android.text.format.Formatter.formatShortFileSize(app,savedBytes)
+                compressionReport.value = (listOf("Compactadas $changed de ${songs.size} · $space liberados") +
+                    skipped.map { (why,n) -> "$n · ${why.label}" }).joinToString("\n")
+            } finally {
+                if (app.session === session) {
+                    progress.value = ""
+                    tabs.remove(Tab.LIBRARY)
+                    if (state.value.kind == "offline") refresh()
+                }
+            }
+        }
+    }
+
+    fun cancelBatch() { batch?.cancel() }
+
+    fun deleteGroup(key: String) {
+        if (batch?.isActive == true || downloads.isNotEmpty()) return
+        val session = app.session ?: return
+        val assets = app.api.assets
+        batch = viewModelScope.launch {
+            try {
+                progress.value = "Removendo cópia local…"
+                withContext(Dispatchers.IO) {
+                    val files = Offline(app.noBackupFilesDir,session)
+                    val removed = files.removeGroup(key)
+                    val others = files.list().map { it.first }
+                    removed.forEach { assets?.unpin(it,others) }
+                }
+                notices.send("Download removido. Faixas compartilhadas foram mantidas.")
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { notices.send("Falha ao remover a coleção.") }
+            finally {
+                if (app.session === session) {
+                    progress.value = ""
+                    updateGroups(session)
+                    tabs.remove(Tab.LIBRARY)
+                    if (state.value.kind == "offline") chooseGroup(-1)
+                }
+            }
+        }
+    }
+
+    fun downloadAll() {
+        if (batch?.isActive == true || downloads.isNotEmpty()) return
+        val page = state.value
+        val session = page.session ?: return
+        val title = page.mix?.name ?: page.parent?.title ?: return
+        val id = page.mix?.let { "list:" + it.id } ?: "album:" + page.parent?.id
+        val files = Offline(app.noBackupFilesDir, session)
+        batch = viewModelScope.launch {
+            try {
+                val kbps = downloadQuality
+                progress.value = "Preparando " + title
+                val songs = page.tracks.toMutableList()
+                var next = page.next
+                while (next != null && page.parent != null) {
+                    val more = app.api.library(session,"",next,parent = page.parent)
+                    songs.addAll(more.tracks)
+                    next = if (more.hasMore && more.number >= next) more.number + 1 else null
+                }
+                val unique = songs.distinctBy { it.key }
+                withContext(Dispatchers.IO) { files.saveGroup(id,title,songs,page.parent?.releaseType.orEmpty()) }
+                var failed = page.unavailable
+                unique.forEachIndexed { i, song ->
+                    progress.value = "$title · ${i+1} de ${unique.size}"
+                    slots.acquire()
+                    try {
+                        files.download(app.api,session,song,kbps)
+                        val item = withContext(Dispatchers.IO) { files.index(listOf(song)) }
+                        if (app.session === session) app.downloaded.value += item
+                        app.api.assets?.pin(song)
+                    } catch (e: CancellationException) { throw e }
+                    catch (_: Exception) { failed++ }
+                    finally { slots.release() }
+                }
+                notices.send(if (failed == 0) "Disponível offline · $title" else "$title · $failed indisponíveis. Tente baixar novamente.")
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { notices.send(message(e)) }
+            finally {
+                if (app.session === session) {
+                    progress.value = ""
+                    withContext(kotlinx.coroutines.NonCancellable) { updateGroups(session) }
+                    if (tabs[Tab.LIBRARY]?.kind == "offline") tabs.remove(Tab.LIBRARY)
+                    if (state.value.kind == "offline") refresh()
+                }
+            }
+        }
+    }
+
+    fun playlistChanged() {
+        listArt.clear()
+        if (tabs[Tab.LIBRARY]?.kind == "lists") tabs.remove(Tab.LIBRARY)
+    }
+
+    fun request(release: Release) {
+        if (release.mbid in sent.value) return
+        submit(release.mbid) { session ->
+            val queued = app.api.requestAlbum(session, release)
+            if (app.session === session) sent.value += release.mbid
+            if (queued) "Álbum adicionado à fila do servidor." else "Pedido salvo no servidor, sem download na fila."
+        }
+    }
+}

@@ -1,0 +1,560 @@
+package dev.aurral.android
+
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.media3.exoplayer.ExoPlayer
+import java.util.concurrent.atomic.AtomicInteger
+import okhttp3.mockwebserver.*
+import org.junit.*
+import org.junit.Assert.assertEquals
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = Aurral::class, qualifiers = "w390dp-h840dp")
+class BrowseUiTest {
+    @get:Rule val ui = createComposeRule()
+    private val previewRequests = AtomicInteger()
+    private val artistLookups = AtomicInteger()
+    private val requests = AtomicInteger()
+    private val server = MockWebServer()
+    private var ws: MockResponse? = null
+    private lateinit var player: ExoPlayer
+
+    @Before fun setup() {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val url = request.requestUrl!!
+                if (url.encodedPath == "/ws") return ws ?: MockResponse().setResponseCode(404)
+                if (url.encodedPath == "/api/playlists/jobs/f") previewRequests.incrementAndGet()
+                if (url.encodedPath == "/api/search/unified" && url.queryParameter("q") == "Grupo Verde") artistLookups.incrementAndGet()
+                val body = when (url.encodedPath) {
+                    "/api/playlists/status" -> """{"staticPlaylists":[{"id":"p","name":"Azul"}],
+                        "flows":[{"id":"f","name":"Meu Flow","recordHistory":false}]}"""
+                    "/api/playlists/jobs/f" -> """[{"id":"j","trackName":"Chuva","artistName":"Lua","status":"done"},
+                        {"id":"l","trackName":"Brisa","status":"pending"}]"""
+                    "/api/playlists/static-playlists", "/api/playlists/static-playlists/p/tracks", "/api/playlists/jobs/v/approve" -> {
+                        requests.incrementAndGet()
+                        """{"success":true}"""
+                    }
+                    "/api/requests/page" -> if (requests.get() > 0) """{"items":[]}""" else
+                        """{"items":[{"jobId":"v","trackName":"Versão 1","status":"blocked","canReview":true},
+                            {"jobId":"w","trackName":"Versão 2","status":"blocked","canReview":false}]}"""
+                    "/api/play-events" -> """{"events":[{"title":"Outra","artist":"Céu","playedAt":1734000000000}]}"""
+                    "/api/lyrics" -> """{"lyrics":{"synced":true,"lines":[{"start":0,"value":"Um novo dia"}]}}"""
+                    "/api/playlists/stream/j" -> return MockResponse().setHeader("Content-Type","audio/mpeg").setBody("music")
+                    "/api/library/albums/2/cover" -> return MockResponse().setHeader("Content-Type","image/jpeg").setBody("cover")
+                    "/api/library/radio" -> """{"tracks":[{"libraryTrackId":9,"libraryAlbumId":2,"title":"Farol","artist":"Sol"}]}"""
+                    "/api/library/stream/2/8" -> return MockResponse().setHeader("Content-Type", "audio/mpeg").setBody("abcdef")
+                    "/api/auth/me" -> """{"user":{"username":"ana"}}"""
+                    "/api/library" -> """{"page":1,"hasMore":false,"artists":[{"id":1,"name":"Banda Azul"}],
+                        "albums":[{"id":2,"artistId":1,"title":"Maré"}],
+                        "tracks":[{"id":8,"title":"Onda","identityKey":"abc","userFavorite":false,"available":true,
+                        "files":[{"available":true,"albumId":2}]}]}"""
+                    "/api/library/favorites" -> """{"changedIds":["song:abc"]}"""
+                    "/api/library/home" -> """{"rails":{"newest":[2]},"albums":[{"id":2,"title":"Maré"}]}"""
+                    "/api/discover" -> """{"recommendations":[{"name":"Grupo Verde"}]}"""
+                    "/api/search/library" -> """{"tracks":[],"albums":[],"artists":[]}"""
+                    "/api/search/unified" -> """{"albums":[{"id":"mbid","title":"Jardim","artistName":"Grupo Verde","artistMbid":"a"}]}"""
+                    "/api/library/albums/request" -> {
+                        requests.incrementAndGet()
+                        """{"success":true,"queued":true}"""
+                    }
+                    else -> return MockResponse().setResponseCode(404)
+                }
+                return MockResponse().setHeader("Content-Type","application/json").setBody(body)
+            }
+        }
+        val app = RuntimeEnvironment.getApplication() as Aurral
+        app.session = Session(server.url("/"), "ana", "token")
+        player = ExoPlayer.Builder(app).build()
+        val model = LibraryModel(app)
+        ui.setContent {
+            val screen = model.screen.collectAsState().value
+            MaterialTheme { if (screen.session != null) Library(screen, model, player) }
+        }
+        waitText("Onda")
+    }
+
+    private fun waitText(text: String) {
+        ui.waitUntil(10000) { ui.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @After fun close() {
+        if (::player.isInitialized) ui.runOnIdle { player.release() }
+        server.shutdown()
+    }
+
+    @Test fun opensArtistAndAlbumAndReturns() {
+        ui.onNodeWithText("Artistas").performClick()
+        waitText("Banda Azul")
+        ui.onNodeWithText("Banda Azul").performClick()
+        waitText("Maré")
+        ui.onNodeWithText("Maré").performClick()
+        waitText("Tocar")
+        ui.onNodeWithText("Onda").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Voltar").performClick()
+        ui.onNodeWithText("Maré").assertIsDisplayed()
+    }
+
+    @Test fun discoverSearchAndConfirmAlbum() {
+        ui.onNodeWithText("Descobrir").performClick()
+        waitText("Grupo Verde")
+        ui.onNodeWithText("Grupo Verde").performClick()
+        waitText("Jardim")
+        ui.onNodeWithText("Solicitar").performClick()
+        ui.onNodeWithText("Cancelar").performClick()
+        assertEquals(0, requests.get())
+        ui.onNodeWithText("Solicitar").performClick()
+        ui.onNode(hasText("Solicitar") and hasAnyAncestor(isDialog())).performClick()
+        waitText("Solicitado")
+        assertEquals(1, requests.get())
+    }
+
+    @Test fun togglesFavoriteAfterServerResponse() {
+        ui.onNodeWithContentDescription("Favoritar").performClick()
+        ui.waitUntil(5000) {
+            ui.onAllNodesWithContentDescription("Remover das favoritas").fetchSemanticsNodes().isNotEmpty()
+        }
+        ui.onNodeWithContentDescription("Remover das favoritas").performClick()
+        ui.waitUntil(5000) {
+            ui.onAllNodesWithContentDescription("Favoritar").fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    @Test fun expandsPlayerAndEditsQueue() {
+        val session = (RuntimeEnvironment.getApplication() as Aurral).session!!
+        ui.runOnIdle {
+            player.setMediaItems(listOf(Track(1,2,"Início","Lua"), Track(2,2,"Fim","Lua")).map { it.media(session.url) })
+        }
+        waitText("Início")
+        ui.onNodeWithText("Início").performClick()
+        waitText("Tocando agora")
+        ui.onNodeWithContentDescription("Fila de reprodução").performClick()
+        waitText("Fim")
+        ui.onNodeWithContentDescription("Remover da fila").performClick()
+        ui.runOnIdle { assertEquals(1, player.mediaItemCount) }
+    }
+
+    @Test fun fetchesCoversBeforeOpeningPlaylist() {
+        ui.onNodeWithText("Playlists").performScrollTo().performClick()
+        waitText("Meu Flow")
+        ui.waitUntil(5000) { previewRequests.get() > 0 }
+        ui.onNodeWithText("Meu Flow").assertIsDisplayed()
+    }
+
+    @Test fun missingArtistImageUsesNameLookup() {
+        ui.onNodeWithText("Descobrir").performClick()
+        waitText("Grupo Verde")
+        ui.waitUntil(5000) { artistLookups.get() > 0 }
+        ui.onNodeWithText("Grupo Verde").assertIsDisplayed()
+    }
+
+    @Test fun invalidAudioIsPreservedDuringCompression() {
+        val file = java.io.File.createTempFile("unsupported",".audio")
+        try {
+            file.writeText("invalid audio")
+            assertEquals(0L,kotlinx.coroutines.runBlocking { compactAudio(file) })
+            assertEquals("invalid audio",file.readText())
+        } finally { file.delete() }
+    }
+
+    @Test fun browsesFlowsAndShowsOnlyReadySongs() {
+        ui.onNodeWithText("Playlists").performScrollTo().performClick()
+        waitText("Meu Flow")
+        ui.onNodeWithText("Meu Flow").performClick()
+        waitText("Chuva")
+        ui.onNodeWithText("Brisa").assertDoesNotExist()
+        ui.onNodeWithText("Tocar 1 faixa").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Voltar").performClick()
+        waitText("Azul")
+    }
+
+    @Test fun sendsLibraryTrackToPlaylist() {
+        ui.onNodeWithContentDescription("Opções de Onda").performClick()
+        ui.onNodeWithText("Adicionar à playlist").performClick()
+        waitText("Azul")
+        ui.onNodeWithText("Meu Flow").assertDoesNotExist()
+        ui.onNodeWithText("Azul").performClick()
+        waitText("Faixa enviada para a playlist.")
+        assertEquals(1, requests.get())
+    }
+
+    @Test fun createsPlaylistFromLibraryMenu() {
+        ui.onNodeWithContentDescription("Opções de Onda").performClick()
+        ui.onNodeWithText("Adicionar à playlist").performClick()
+        waitText("Nova playlist")
+        ui.onNodeWithText("Nova playlist").performClick()
+        ui.onNodeWithText("Criar e adicionar").assertIsNotEnabled()
+        ui.onNode(hasSetTextAction() and hasAnyAncestor(isDialog())).performTextInput("Favoritos")
+        ui.onNodeWithText("Criar e adicionar").performClick()
+        waitText("Faixa enviada para a playlist.")
+        assertEquals(1, requests.get())
+    }
+
+    @Test fun reviewAsksBeforeApprovalAndOpensPlayHistory() {
+        ui.onNodeWithText("Atividade").performClick()
+        ui.onNodeWithText("Revisão").performClick()
+        waitText("Revisar")
+        ui.onNodeWithText("Revisar").performClick()
+        waitText("Ouvir prévia")
+        ui.onNodeWithText("Voltar").performClick()
+        assertEquals(0, requests.get())
+        ui.onNodeWithText("Revisar").performClick()
+        ui.onNodeWithText("Aprovar").performClick()
+        waitText("Nenhuma música aguardando revisão.")
+        assertEquals(1, requests.get())
+        ui.onNodeWithText("Ouvidas").performScrollTo().performClick()
+        waitText("Outra")
+    }
+
+    @Test fun opensLyricsInPlayer() {
+        val session = (RuntimeEnvironment.getApplication() as Aurral).session!!
+        ui.runOnIdle { player.setMediaItem(Track(1,2,"Início","Lua").media(session.url)) }
+        waitText("Início")
+        ui.onNodeWithText("Início").performClick()
+        ui.onNodeWithContentDescription("Mostrar letra").performClick()
+        waitText("Um novo dia")
+        ui.onNodeWithContentDescription("Voltar").performClick()
+        waitText("Tocando agora")
+    }
+
+    @Test fun restoredQueueStartsPausedAndPreservesJobMetadata() {
+        val app = RuntimeEnvironment.getApplication() as Aurral
+        val song = Track(0,0,"Pausa","Lua", job = "x", recordHistory = false)
+        val snapshot = SavedQueue(listOf(song, song), 1, 3456, 2, true, 1234, false)
+        val prefs = app.getSharedPreferences("access", 0)
+        prefs.edit().putString("queue", snapshot.encode(app.session!!)).commit()
+        val journal = ui.runOnIdle { PlaybackJournal(app, player) }
+        waitText("Pausa")
+        ui.runOnIdle {
+            assertEquals(2, player.mediaItemCount)
+            assertEquals(1, player.currentMediaItemIndex)
+            assertEquals(3456L, player.currentPosition)
+            assertEquals(false, player.playWhenReady)
+            assertEquals(song, player.currentMediaItem!!.song())
+            assertEquals(2, player.repeatMode)
+            assertEquals(true, player.shuffleModeEnabled)
+            journal.close()
+        }
+    }
+
+    @Test fun saveAndRemoveOfflineCopy() {
+        ui.onNodeWithContentDescription("Opções de Onda").performClick()
+        ui.onNodeWithText("Salvar offline").performClick()
+        waitText("Disponível offline · Onda")
+        ui.onNodeWithContentDescription("Disponível neste aparelho").assertIsDisplayed()
+        ui.onNodeWithText("Offline").performScrollTo().performClick()
+        waitText("Onda")
+        ui.onNodeWithContentDescription("Opções de Onda").performClick()
+        ui.onNodeWithText("Remover do aparelho").performClick()
+        ui.onNodeWithText("Remover").performClick()
+        waitText("Use o menu de uma faixa e toque em Salvar offline.")
+    }
+
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    @Test fun media3ReadsLocalBytesAndSeeksWithoutStreamingAgain() {
+        val app = RuntimeEnvironment.getApplication() as Aurral
+        val session = app.session!!
+        val track = Track(8,2,"Onda","Lua")
+        val files = Offline(app.noBackupFilesDir,session)
+        kotlinx.coroutines.runBlocking { files.download(app.api,session,track) }
+        val source = app.audioSources().createDataSource()
+        val spec = androidx.media3.datasource.DataSpec.Builder().setUri(track.stream(session.url).toString())
+            .setPosition(2).build()
+        try {
+            assertEquals(4L, source.open(spec))
+            assertEquals("file", source.uri?.scheme)
+            val bytes = ByteArray(4)
+            assertEquals(4, source.read(bytes,0,4))
+            assertEquals("cdef", String(bytes))
+        } finally { source.close(); files.clear() }
+    }
+
+    @Test fun transfersQueueAndReceivesControls() {
+        val session = (RuntimeEnvironment.getApplication() as Aurral).session!!
+        val songs = listOf(Track(8,2,"Onda","Vento"),Track(0,0,"Na fila","Lua",job = "library:21"))
+        ui.runOnIdle {
+            player.setMediaItems(songs.map { it.media(session.url) },1,3520)
+            val snapshot = player.exportQueue(session)
+            assertEquals(false,snapshot.toString().contains("token"))
+            player.clearMediaItems()
+            player.importQueue(session,snapshot)
+            assertEquals(1,player.currentMediaItemIndex)
+            assertEquals(3520L,player.currentPosition)
+            assertEquals(songs[1],player.currentMediaItem?.song())
+            val receiver = RemoteReceiver(session,player)
+            receiver.respond(org.json.JSONObject("""{"command":{"type":"pause"}}"""))
+            assertEquals(false,player.playWhenReady)
+            receiver.respond(org.json.JSONObject("""{"command":{"type":"seek","position":5}}"""))
+            assertEquals(5000L,player.currentPosition)
+        }
+    }
+
+    @Test fun savesPlaylistAndShowsGroup() {
+        ui.onNodeWithText("Playlists").performScrollTo().performClick()
+        waitText("Meu Flow")
+        ui.onNodeWithText("Meu Flow").performClick()
+        waitText("Baixar playlist")
+        ui.onNodeWithText("Baixar playlist").performClick()
+        waitText("Meu Flow · 1 indisponíveis. Tente baixar novamente.")
+        ui.onNodeWithContentDescription("Voltar").performClick()
+        ui.onNodeWithText("Offline").performScrollTo().performClick()
+        waitText("Todas")
+        ui.onNodeWithText("Meu Flow").performClick()
+        waitText("Chuva")
+    }
+
+    @Test fun pinsLyricsAndCoverForLocalAudio() {
+        val app = RuntimeEnvironment.getApplication() as Aurral
+        val session = app.session!!
+        val files = Offline(app.noBackupFilesDir,session)
+        val song = Track(8,2,"Onda","Lua")
+        val assets = app.api.assets!!
+        try {
+            kotlinx.coroutines.runBlocking {
+                files.download(app.api,session,song)
+                assets.pin(song)
+                val before = server.requestCount
+                assertEquals("Um novo dia",assets.lyrics(song,120000).single().value)
+                assertEquals(before,server.requestCount)
+            }
+            val extras = java.io.File(app.noBackupFilesDir,"extras/" + session.ownerKey)
+            assertEquals("cover",extras.listFiles()!!.first { it.extension == "image" }.readText())
+        } finally { files.clear(); assets.clear() }
+    }
+    @Test fun exportPausesAndTransferHonorsPausedSnapshot() {
+        val session = (RuntimeEnvironment.getApplication() as Aurral).session!!
+        ui.runOnIdle {
+            player.setMediaItem(Track(8,2,"Onda","Lua").media(session.url))
+            player.playWhenReady = true
+            val receiver = RemoteReceiver(session,player)
+            receiver.respond(org.json.JSONObject("""{"command":{"type":"export_snapshot"}}"""))
+            assertEquals(false,player.playWhenReady)
+            val snapshot = player.exportQueue(session).put("autoplay",false)
+            val handoff = Handoff()
+            handoff.stage(snapshot,session)
+            handoff.cancel()
+            assertEquals(true,runCatching { handoff.commit(player,session) }.isFailure)
+            handoff.stage(snapshot,session)
+            handoff.commit(player,session)
+            assertEquals(false,player.playWhenReady)
+        }
+    }
+
+    @Test fun remoteQueueCommandsKeepCurrentItem() {
+        val session = (RuntimeEnvironment.getApplication() as Aurral).session!!
+        ui.runOnIdle {
+            val receiver = RemoteReceiver(session,player)
+            val route = RemoteRoute()
+            route.submit = { receiver.respond(org.json.JSONObject().put("command",it)) }
+            route.queue(session,listOf(Track(8,2,"A","Lua")),0,"play_queue")
+            route.queue(session,listOf(Track(9,2,"B","Lua")),0,"add_to_queue")
+            route.queue(session,listOf(Track(10,2,"C","Lua")),0,"queue_next")
+            assertEquals("C",player.getMediaItemAt(1).song().title)
+            receiver.respond(org.json.JSONObject("""{"command":{"type":"clear_upcoming"}}"""))
+            assertEquals(1,player.mediaItemCount)
+            assertEquals("A",player.currentMediaItem!!.song().title)
+        }
+    }
+
+    @Test fun playlistToggleAndPersistentMetadata() {
+        val app = RuntimeEnvironment.getApplication() as Aurral
+        val session = app.session!!
+        ui.onNodeWithText("Playlists").performScrollTo().performClick()
+        waitText("Meu Flow")
+        ui.onNodeWithText("Meu Flow").performClick()
+        waitText("Baixar playlist")
+        ui.onNodeWithText("Baixar playlist").performClick()
+        waitText("Baixado · remover")
+        ui.onNodeWithText("Baixado · remover").performClick()
+        waitText("Baixar playlist")
+        assertEquals(0,Offline(app.noBackupFilesDir,session).list().size)
+        val assets = app.api.assets!!
+        assets.cache.deleteRecursively()
+        assets.offline = true
+        kotlinx.coroutines.runBlocking {
+            val flow = app.api.lists(session).single { it.flow }
+            assertEquals("Chuva",app.api.contents(session,flow).playable.single().title)
+        }
+    }
+
+    @Test fun remoteScreenRoutesLibraryAndWaitsForPauseAck() {
+        val session = (RuntimeEnvironment.getApplication() as Aurral).session!!
+        val song = Track(8,2,"Remota","Lua")
+        val snapshot = ui.runOnIdle {
+            player.setMediaItem(song.media(session.url))
+            val result = player.exportQueue(session)
+            player.setMediaItem(Track(9,2,"Local","Lua").media(session.url))
+            player.playWhenReady = true
+            result
+        }
+        val commands = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val pauseAck = java.util.concurrent.atomic.AtomicReference<(() -> Unit)?>(null)
+        ws = MockResponse().withWebSocketUpgrade(object : okhttp3.WebSocketListener() {
+            override fun onMessage(socket: okhttp3.WebSocket, text: String) {
+                val msg = org.json.JSONObject(text)
+                fun reply(data: org.json.JSONObject) { socket.send(data.put("channel","player-connect").put("fromClientId","desk").toString()) }
+                when (msg.text("type")) {
+                    "player_hello" -> reply(org.json.JSONObject("""{"type":"player_roster","devices":[{"clientId":"desk","name":"PC","kind":"desktop"}]}"""))
+                    "player_attach" -> if (msg.text("targetClientId") == "desk") reply(org.json.JSONObject().put("type","player_state")
+                        .put("state",org.json.JSONObject(snapshot.toString()).put("currentTrack",snapshot.getJSONArray("queue").get(0))
+                            .put("queueIncluded",true).put("isPlaying",true).put("duration",60)))
+                    "player_command" -> {
+                        val type = msg.getJSONObject("command").text("type")
+                        commands.add(type)
+                        val result = org.json.JSONObject().put("type","player_command_result").put("ok",true).put("requestId",msg.text("requestId"))
+                        if (type == "export_snapshot") result.put("snapshot",snapshot)
+                        if (type == "pause") pauseAck.set { reply(result) } else reply(result)
+                    }
+                }
+            }
+        })
+        ui.onNodeWithContentDescription("Controle remoto").performClick()
+        waitText("PC")
+        ui.waitForIdle()
+        ui.onNodeWithText("PC").performClick()
+        waitText("Controlando PC")
+        ui.runOnIdle { assertEquals(false,player.playWhenReady) }
+        ui.onNodeWithContentDescription("Fila de reprodução").performClick()
+        waitText("Sem próximas faixas disponíveis.")
+        ui.onNodeWithContentDescription("Voltar").performClick()
+        ui.onNodeWithContentDescription("Voltar").performClick()
+        ui.onNodeWithText("Onda").performClick()
+        ui.waitUntil(5000) { ui.onAllNodesWithText("Onda").fetchSemanticsNodes(); "play_queue" in commands }
+        ui.runOnIdle { assertEquals(false,player.playWhenReady) }
+        ui.onNodeWithContentDescription("Dispositivos").performClick()
+        waitText("Trazer reprodução para cá")
+        ui.onNodeWithText("Trazer reprodução para cá").performClick()
+        ui.onNodeWithText("Mover").performClick()
+        ui.waitUntil(5000) { ui.onAllNodesWithText("Este dispositivo").fetchSemanticsNodes(); pauseAck.get() != null }
+        ui.runOnIdle {
+            assertEquals(false,player.playWhenReady)
+            assertEquals("Local",player.currentMediaItem!!.song().title)
+        }
+        pauseAck.get()!!.invoke()
+        ui.waitUntil(5000) { ui.waitForIdle(); player.currentMediaItem?.song()?.title == "Remota" }
+        ui.runOnIdle { assertEquals("Remota",player.currentMediaItem!!.song().title) }
+        ui.runOnIdle { assertEquals(true,player.playWhenReady) }
+    }
+    @Test fun shuffledQueueExportPreservesUpcomingOrderAndCurrentSong() {
+        val session = (RuntimeEnvironment.getApplication() as Aurral).session!!
+        ui.runOnIdle {
+            player.setMediaItems((1L..8L).map { Track(it,2,"Song $it","Lua").media(session.url) },3,5020L)
+            player.shuffleModeEnabled = true
+            val order = player.playbackIndices()
+            val snapshot = player.exportQueue(session).put("autoplay",false)
+            assertEquals(3,order[snapshot.getInt("currentIndex")])
+            player.importQueue(session,snapshot)
+            assertEquals("Song 4",player.currentMediaItem!!.song().title)
+            assertEquals(order.map { it+1L },(0 until 8).map { player.getMediaItemAt(it).song().id })
+            assertEquals(false,player.playWhenReady)
+        }
+    }
+    @Test fun setsDownloadQualityFromAccount() {
+        ui.onNodeWithContentDescription("Conta").performClick()
+        ui.onNodeWithText("Armazenamento").performClick()
+        val prefs = RuntimeEnvironment.getApplication().getSharedPreferences("storage",0)
+        for (rate in listOf(64,128,192,96)) {
+            ui.onNodeWithText("$rate kbps").performScrollTo().performClick()
+            ui.runOnIdle { assertEquals(rate,prefs.getInt("kbps",0)) }
+        }
+    }
+
+    @Test fun selectsPlayerStyleFromAccount() {
+        ui.onNodeWithContentDescription("Conta").performClick()
+        ui.onNodeWithText("Personalização").performClick()
+        waitText("Fundo da tela de reprodução")
+        ui.onNodeWithText("Claro").assertExists()
+        ui.onNodeWithText("Escuro").assertExists()
+        for (style in PlayerStyle.entries) {
+            ui.onNodeWithText(style.label).performScrollTo().performClick()
+            ui.onNodeWithText(style.label).assertIsSelected()
+        }
+        ui.onNodeWithContentDescription("Voltar").performClick()
+        val app = RuntimeEnvironment.getApplication() as Aurral
+        assertEquals("BLACK",app.getSharedPreferences("appearance",0).getString("style",null))
+    }
+
+    @Test fun browsesOfflineAcrossGridAndList() {
+        ui.onNodeWithContentDescription("Opções de Onda").performClick()
+        ui.onNodeWithText("Salvar offline").performClick()
+        waitText("Disponível offline · Onda")
+        ui.onNodeWithContentDescription("Disponível neste aparelho").assertIsDisplayed()
+        ui.onNodeWithText("Offline").performScrollTo().performClick()
+        waitText("Downloads")
+        ui.onNodeWithContentDescription("Exibir lista").performClick()
+        ui.onNodeWithText("Playlists").performClick()
+        waitText("Nenhum resultado neste filtro.")
+        ui.onNodeWithText("Faixas").performScrollTo().performClick()
+        waitText("Onda")
+        ui.onNodeWithContentDescription("Exibir grade").performClick()
+        ui.onNodeWithText("Onda").assertExists()
+    }
+    @Test fun togglesAutoplayAndPreservesManualQueue() {
+        val app=RuntimeEnvironment.getApplication() as Aurral
+        val session=app.session!!
+        val engine=ui.runOnIdle {
+            player.setMediaItem(Track(8,2,"Onda","Lua").media(session.url))
+            RadioEngine(app,player).also { it.toggle(true) }
+        }
+        try {
+            ui.waitUntil(5000) { ui.waitForIdle(); player.mediaItemCount == 2 }
+            ui.runOnIdle {
+                assertEquals(true,player.getMediaItemAt(1).automatic)
+                player.addMediaItem(1,Track(5,3,"Manual","Lua").media(session.url))
+                engine.toggle(false)
+                assertEquals(2,player.mediaItemCount)
+                assertEquals("Manual",player.getMediaItemAt(1).song().title)
+                engine.start()
+            }
+            ui.waitUntil(5000) { ui.waitForIdle(); player.getMediaItemAt(1).song().title == "Farol" }
+            ui.runOnIdle { assertEquals(false,player.getMediaItemAt(1).automatic) }
+        } finally { ui.runOnIdle { engine.close() } }
+    }
+
+    @Test fun switchesFullscreenStylesAndQueue() {
+        val app=RuntimeEnvironment.getApplication() as Aurral
+        ui.runOnIdle { player.setMediaItem(Track(8,2,"Faixa teste","Lua").media(app.session!!.url)) }
+        waitText("Faixa teste")
+        ui.onNodeWithText("Faixa teste").performClick()
+        ui.onNodeWithContentDescription("Tela cheia").performClick()
+        waitText("Letras")
+        ui.onNodeWithText("Fila").performClick()
+        waitText("Autoplay")
+        ui.onNodeWithContentDescription("Estilo e visualizador").performClick()
+        ui.onNodeWithText("Beat").performClick()
+        ui.onNodeWithText("Minimal").performClick()
+        ui.onNodeWithText("Sem visualizador").performClick()
+        val prefs=app.getSharedPreferences("appearance",0)
+        assertEquals(true,prefs.getBoolean("minimal",false))
+        assertEquals(2,prefs.getInt("visualizer",0))
+        ui.onNodeWithText("Tabbed").performClick()
+        ui.onNodeWithText("Chill").performClick()
+    }
+
+    @Test fun persistsOledAndAccent() {
+        val prefs=RuntimeEnvironment.getApplication().getSharedPreferences("appearance",0)
+        ui.onNodeWithContentDescription("Conta").performClick()
+        ui.onNodeWithText("Personalização").performClick()
+        ui.onNodeWithText("OLED").performClick()
+        ui.onNodeWithContentDescription("Destaque e ícones · Verde").performClick()
+        assertEquals(true,prefs.getBoolean("oled",false))
+        assertEquals(1,prefs.getInt("accent",0))
+    }
+
+    @Test fun libraryGridRetainsMenusAndSearch() {
+        ui.onNodeWithContentDescription("Exibir grade").performClick()
+        ui.onNodeWithContentDescription("Opções de Onda").assertExists()
+        ui.onNodeWithContentDescription("Pesquisar biblioteca").performClick()
+        ui.onNodeWithText("Filtrar biblioteca").assertExists()
+        ui.onNodeWithText("Álbuns").performClick()
+        waitText("Maré")
+        ui.onNodeWithContentDescription("Exibir lista").performClick()
+        ui.onNodeWithText("Maré").assertExists()
+    }
+}

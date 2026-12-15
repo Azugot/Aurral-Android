@@ -1,0 +1,173 @@
+package dev.aurral.android
+
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.suspendCancellableCoroutine
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.HttpUrl
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
+import org.json.JSONObject
+
+data class Server(
+    val url: HttpUrl, val version: String, val pairing: Boolean, val password: Boolean,
+    val routeIp: String? = null, val localUsername: String? = null
+)
+class Session(val url: HttpUrl, val username: String, val token: String?, val routeIp: String? = null)
+data class Track(val id: Long, val albumId: Long, val title: String, val artist: String,
+    val album: String = "", val favoriteKey: String? = null, val favorite: Boolean = false,
+    val job: String? = null, val artwork: String = "", val recordHistory: Boolean = true, val automatic: Boolean = false) {
+    val key get() = if (job == null) id.toString() else "job:$job"
+    val cover get() = if (albumId > 0) albumImage(albumId) else artwork
+    fun stream(base: HttpUrl) = if (job == null) base.resolve("api/library/stream/$albumId/$id")!!
+        else base.resolve("api/playlists/stream/")!!.withId(job)
+}
+data class Page(val tracks: List<Track>, val number: Int, val hasMore: Boolean, val cards: List<CardItem> = emptyList())
+class HttpError(val status: Int) : IOException()
+class Incompatible : IOException()
+
+class AurralApi(client: OkHttpClient = OkHttpClient()) {
+    @Volatile internal var assets: Assets? = null
+    internal val http = client.newBuilder()
+        .addInterceptor { chain ->
+            chain.request().url.checkTransport()
+            assets?.intercept(chain) ?: chain.proceed(chain.request())
+        }
+        .followRedirects(false)
+        .followSslRedirects(false)
+        .connectTimeout(8, TimeUnit.SECONDS)
+        .readTimeout(20, TimeUnit.SECONDS)
+        .build()
+
+    fun streamCall(session: Session, request: Request): Call {
+        val allowed = listOf("api/library/stream/", "api/playlists/stream/", "api/playlists/staging-stream/")
+        if (allowed.none { request.url.toString().startsWith(session.url.resolve(it)!!.toString()) }) throw IOException()
+        val builder = request.newBuilder().removeHeader("Authorization")
+        session.token?.let { builder.header("Authorization", "Bearer $it") }
+        return http.forDestination(session.url, session.routeIp).newCall(builder.build())
+    }
+
+    internal suspend fun request(
+        url: HttpUrl, token: String? = null, body: JSONObject? = null, routeIp: String? = null, array: Boolean = false
+    ): JSONObject {
+        val request = Request.Builder().url(url).apply {
+            if (token != null) header("Authorization", "Bearer $token")
+            if (body != null) post(body.toString().toRequestBody("application/json".toMediaType()))
+        }.build()
+        return suspendCancellableCoroutine { continuation ->
+            val call = http.forDestination(url, routeIp).newCall(request)
+            continuation.invokeOnCancellation { call.cancel() }
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) = continuation.resumeWithException(e)
+                override fun onResponse(call: Call, response: Response) {
+                    val result = runCatching {
+                        response.use {
+                            if (!it.isSuccessful) throw HttpError(it.code)
+                            when {
+                                it.code == 204 -> JSONObject()
+                                array -> JSONObject().put("items", org.json.JSONArray(it.body!!.string()))
+                                else -> JSONObject(it.body!!.string())
+                            }
+                        }
+                    }
+                    continuation.resumeWith(result)
+                }
+            })
+        }
+    }
+
+    suspend fun bootstrap(base: HttpUrl, routeIp: String? = null): Server {
+        val data = request(base.resolve("api/health/bootstrap")!!, routeIp = routeIp)
+        val api = data.optJSONObject("api") ?: throw Incompatible()
+        if (api.optInt("version") != 2) throw Incompatible()
+        val features = api.optJSONArray("features")
+        val pairing = (0 until (features?.length() ?: 0)).any { features?.optString(it) == "pairing" }
+        val username = data.optJSONObject("user")?.optString("username")?.takeIf { it.isNotBlank() }
+        return Server(base, data.optString("appVersion"), pairing, !data.optBoolean("oidcOnly"), routeIp, username)
+    }
+
+    suspend fun login(server: Server, username: String, password: String): Session {
+        require(server.password && username.isNotBlank() && password.isNotEmpty())
+        return authenticate(server, "login", JSONObject().put("username", username.trim()).put("password", password))
+    }
+
+    suspend fun pair(server: Server, code: String): Session {
+        val normalized = code.trim().uppercase().replace("-", "").replace(" ", "")
+        if (!server.pairing || !normalized.matches(Regex("[A-Z0-9]{10}"))) throw InvalidCode()
+        return authenticate(server, "pair", JSONObject().put("code", normalized))
+    }
+
+    private suspend fun authenticate(server: Server, method: String, body: JSONObject): Session {
+        val json = request(server.url.resolve("api/auth/$method")!!, body = body, routeIp = server.routeIp)
+        val token = json.getString("token")
+        if (token.isBlank() || token == "null") throw Incompatible()
+        return Session(server.url, json.getJSONObject("user").getString("username"), token, server.routeIp)
+    }
+
+    suspend fun verify(session: Session) {
+        val result = request(session.url.resolve("api/auth/me")!!, session.token, routeIp = session.routeIp)
+        if (result.getJSONObject("user").getString("username") != session.username) throw HttpError(401)
+    }
+
+    suspend fun logout(session: Session) {
+        if (session.token != null) request(session.url.resolve("api/auth/logout")!!, session.token, JSONObject(), session.routeIp)
+    }
+
+    fun artworkClient(session: Session): OkHttpClient =
+        http.forDestination(session.url, session.routeIp).newBuilder().addInterceptor { chain ->
+            val request = chain.request()
+            if (!allowedArtwork(session.url, request.url)) throw IOException("Invalid artwork path")
+            val builder = request.newBuilder().removeHeader("Authorization")
+            session.token?.let { builder.header("Authorization", "Bearer $it") }
+            chain.proceed(builder.build())
+        }.apply {
+            val auth = interceptors().removeAt(interceptors().lastIndex)
+            interceptors().add(0,auth)
+        }.build()
+
+    suspend fun library(
+        session: Session, query: String, page: Int = 1, favorites: Boolean = false,
+        kind: String = "tracks", parent: CardItem? = null
+    ): Page {
+        val url = session.url.resolve("api/library")!!.newBuilder()
+            .addQueryParameter("kind", kind)
+            .addQueryParameter("compact", "true")
+            .addQueryParameter("availableOnly", "true")
+            .addQueryParameter("pageSize", if (parent?.artist == false) "100" else "40")
+            .addQueryParameter("page", page.toString())
+            .apply {
+                if (favorites) addQueryParameter("favorite", "true")
+                if (query.isNotBlank()) addQueryParameter("query", query.trim())
+                if (parent != null) {
+                    addQueryParameter(if (parent.artist) "artistId" else "albumId", parent.id.toString())
+                    if (!parent.artist) addQueryParameter("sort", "album")
+                }
+            }.build()
+        val data = request(url, session.token, routeIp = session.routeIp)
+        val albums = data.albumCards()
+        val cards = when (kind) {
+            "artists" -> data.objects("artists").map { CardItem(it.getLong("id"), it.getString("name"), artist = true) }
+            "albums" -> albums
+            else -> emptyList()
+        }
+        val byId = albums.associateBy { it.id }
+        val selected = parent?.takeUnless { it.artist }?.id
+        val items = if (kind != "tracks") emptyList() else data.objects("tracks").mapNotNull { track ->
+            if (!track.optBoolean("available")) return@mapNotNull null
+            val files = track.objects("files").filter { it.optBoolean("available") && it.optLong("albumId") > 0 }
+            val album = files.firstOrNull { it.optLong("albumId") == selected }?.optLong("albumId")
+                ?: files.firstOrNull()?.optLong("albumId") ?: track.optJSONArray("albums")?.optJSONObject(0)?.optLong("albumId")
+            if (album == null || album <= 0) return@mapNotNull null
+            val info = byId[album]
+            val artist = track.text("artistName").ifBlank { info?.subtitle.orEmpty() }
+            Track(track.getLong("id"), album, track.getString("title"), artist, info?.title.orEmpty(),
+                track.text("identityKey").takeIf { it.isNotBlank() }?.let { "song:$it" }, track.optBoolean("userFavorite"))
+        }
+        return Page(items, data.getInt("page"), data.getBoolean("hasMore"), cards)
+    }
+}

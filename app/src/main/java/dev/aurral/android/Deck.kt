@@ -1,0 +1,215 @@
+package dev.aurral.android
+
+import androidx.compose.animation.core.*
+import androidx.compose.animation.*
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.*
+import androidx.compose.ui.unit.*
+import androidx.compose.ui.window.*
+
+@Composable
+internal fun Deck(song: Track, playing: Boolean, position: Long, duration: Long, seekable: Boolean,
+    shuffle: Boolean, repeat: Int, enabled: Boolean, device: String?, auto: Boolean, autoChange: (Boolean)->Unit,
+    close: ()->Unit, devices: ()->Unit, seek: (Long)->Unit, action: (String)->Unit, radio: ()->Unit,
+    status: String = "", volume: @Composable ()->Unit = {}, queue: @Composable (Modifier)->Unit) {
+    val prefs = LocalContext.current.getSharedPreferences("appearance",0)
+    var full by rememberSaveable { mutableStateOf(false) }
+    var minimal by remember { mutableStateOf(prefs.getBoolean("minimal",false)) }
+    var mode by remember { mutableIntStateOf(prefs.getInt("visualizer",0)) }
+    var options by remember { mutableStateOf(false) }
+    var showQueue by rememberSaveable { mutableStateOf(false) }
+    var flipped by rememberSaveable(song.key) { mutableStateOf(false) }
+    var retry by remember(song.key) { mutableIntStateOf(0) }
+    val lines = verses(song,duration,retry)
+    val index = lines?.lineAt(position) ?: -1
+    val current = lines?.getOrNull(index)?.value.orEmpty()
+    val cover = if (song.albumId > 0) albumImage(song.albumId,720) else song.cover
+    SlidingPanel { panel, exit ->
+    val accent = MaterialTheme.colorScheme.primary
+    fun back() {
+        when {
+            options -> options = false
+            full -> { full = false; showQueue = false }
+            showQueue -> showQueue = false
+            flipped -> flipped = false
+            else -> exit(close)
+        }
+    }
+    Dialog(::back, DialogProperties(usePlatformDefaultWidth=false,decorFitsSystemWindows=false)) {
+        if (full) Immersive()
+        AnimatedContent(full to showQueue,modifier=panel.fillMaxSize(),transitionSpec={
+            when {
+                targetState.first != initialState.first -> fadeIn(tween(290)) togetherWith fadeOut(tween(220))
+                targetState.second -> slideInVertically(tween(290)) { it } togetherWith fadeOut(tween(220))
+                else -> (fadeIn(tween(230)) togetherWith slideOutVertically(tween(280)) { it }).apply {
+                    targetContentZIndex = -1f
+                }
+            }
+        },label="Modo do player") { page ->
+        val immersive = page.first
+        val queueVisible = page.second
+        val compact = immersive && minimal
+        val colors = if (immersive) night.copy(surface=Color.Black,onSurface=Color.White,primary=Color.White) else MaterialTheme.colorScheme
+        MaterialTheme(colorScheme = colors) {
+            Surface(Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxSize()) {
+                    if (immersive) {
+                        Lava(song.cover,mode,playing,device == null)
+                    } else PlayerBackdrop(song.cover)
+                    val title = @Composable {
+                        Column(Modifier.fillMaxWidth()) {
+                            Row(verticalAlignment=Alignment.CenterVertically) {
+                            DownloadMark(song)
+                            Text(song.title,fontSize = if (immersive) 18.sp else 22.sp,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis)
+                            }
+                            Text(listOf(song.artist,song.album).filter { it.isNotBlank() }.joinToString(" · "),
+                                maxLines=1,overflow=TextOverflow.Ellipsis,color=LocalContentColor.current.copy(.76f))
+                            if (device != null) Text("Controlando "+device,Modifier.clickable(onClick=devices),
+                                color=if (colors.surface.luminance()<.45f) Color(0xFFB6EC94) else Color(0xFF205D22),
+                                fontSize=13.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
+                        }
+                    }
+                    val lyrics = @Composable {
+                        key(song.key) { LiveLyrics(lines,index,compact,seekable,{ retry++ },seek) }
+                    }
+                    val controls = @Composable {
+                        Row(Modifier.fillMaxWidth().padding(vertical=4.dp),verticalAlignment=Alignment.CenterVertically,
+                            horizontalArrangement=Arrangement.SpaceBetween) {
+                            if (compact) {
+                                PlayingArt(song.cover,Modifier.size(46.dp).clickable { minimal=false; prefs.edit().putBoolean("minimal",false).apply() })
+                                Box(Modifier.weight(1f).padding(start=8.dp)) { title() }
+                            } else IconButton({action("toggle_shuffle")},enabled=enabled) {
+                                Icon(painterResource(R.drawable.ic_shuffle),"Aleatório",tint=if(shuffle) accent else LocalContentColor.current.copy(.74f))
+                            }
+                            IconButton({action("previous")},enabled=enabled) { Icon(painterResource(R.drawable.ic_previous),"Anterior",Modifier.size(29.dp)) }
+                            FilledIconButton({action("toggle_play_pause")},Modifier.size(if(compact) 48.dp else 62.dp),enabled=enabled,
+                                colors=if (immersive) IconButtonDefaults.filledIconButtonColors(containerColor=Color.White.copy(.24f), contentColor=Color.White) else IconButtonDefaults.filledIconButtonColors()) {
+                                PlaybackIcon(playing,Modifier.size(31.dp))
+                            }
+                            IconButton({action("next")},enabled=enabled) { Icon(painterResource(R.drawable.ic_next),"Próxima",Modifier.size(29.dp)) }
+                            if (!compact) IconButton({action("toggle_repeat")},enabled=enabled) {
+                                if(repeat==1) Text("↻ 1") else Icon(painterResource(R.drawable.ic_repeat),"Repetir",tint=if(repeat==2) accent else LocalContentColor.current.copy(.74f))
+                            }
+                        }
+                    }
+                    val progress = @Composable {
+                        var drag by remember(song.key) { mutableStateOf<Float?>(null) }
+                        val ratio = (position.toFloat()/duration.coerceAtLeast(1L)).coerceIn(0f,1f)
+                        Slider(drag ?: ratio,{drag=it},Modifier.semantics { contentDescription="Posição da música" },
+                            enabled=seekable && duration>0 && enabled,onValueChangeFinished={drag?.let { seek((it*duration).toLong()) }; drag=null})
+                        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
+                            SmallText(timeLabel(drag?.let { (it*duration).toLong() } ?: position))
+                            SmallText(if(duration>0) timeLabel(duration) else "—")
+                        }
+                    }
+                    Column(Modifier.safeDrawingPadding().padding(horizontal=18.dp),horizontalAlignment=Alignment.CenterHorizontally) {
+                        Row(Modifier.playerSwipe(up={showQueue=true},down=::back),verticalAlignment=Alignment.CenterVertically) {
+                            if(!immersive) IconButton(::back) { Icon(Icons.Default.KeyboardArrowDown,"Voltar") }
+                            if(!immersive) Text(if(queueVisible) "A seguir" else "Tocando agora",Modifier.weight(1f),textAlign=TextAlign.Center,fontWeight=FontWeight.Bold)
+                            else Spacer(Modifier.weight(1f))
+                            if(!immersive) IconButton({showQueue=!queueVisible}) { Icon(painterResource(R.drawable.ic_queue),"Fila de reprodução") }
+                            else {
+                                IconButton(devices) { Icon(painterResource(R.drawable.ic_devices),"Dispositivos") }
+                                IconButton({options=true}) { Icon(Icons.Default.Settings,"Estilo e visualizador") }
+                            }
+                            IconButton({full=!immersive; showQueue=false}) {
+                                Icon(painterResource(if(immersive) R.drawable.ic_shrink else R.drawable.ic_expand),if(immersive) "Sair da tela cheia" else "Tela cheia")
+                            }
+                        }
+                        if (!compact && (immersive || queueVisible)) {
+                            Row(Modifier.fillMaxWidth().padding(vertical=10.dp),verticalAlignment=Alignment.CenterVertically) {
+                                PlayingArt(song.cover,Modifier.size(54.dp))
+                                Box(Modifier.weight(1f).padding(start=12.dp)) { title() }
+                            }
+                            if (immersive) Row(Modifier.fillMaxWidth()) {
+                                listOf("Letras","Fila").forEachIndexed { i,name ->
+                                    TextButton({showQueue=i==1}) { Text(name,color=Color.White.copy(if(queueVisible==(i==1)) 1f else .52f),fontWeight=FontWeight.Bold) }
+                                }
+                            }
+                        }
+                        if (!immersive && !queueVisible) {
+                            Column(Modifier.weight(1f).widthIn(max=480.dp).verticalScroll(rememberScrollState()),
+                                horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center) {
+                                val angle by animateFloatAsState(if(flipped) 180f else 0f,tween(490),label="Capa")
+                                Box(Modifier.widthIn(max=365.dp).fillMaxWidth().aspectRatio(1f).graphicsLayer {
+                                    rotationY=if(angle<=90) angle else angle-180f
+                                    cameraDistance=13*density
+                                }.background(colors.surface.copy(.45f),RoundedCornerShape(12.dp))
+                                    .clickable(onClickLabel=if(flipped) "Mostrar capa" else "Mostrar letra") { flipped=!flipped }
+                                    .semantics { contentDescription=if(flipped) "Mostrar capa" else "Mostrar letra" }) {
+                                    if(angle <= 90) PlayingArt(cover,Modifier.fillMaxSize(),alternate=song.artwork)
+                                    else {
+                                        Box(Modifier.padding(horizontal=14.dp)) { lyrics() }
+                                        IconButton({ flipped=false },Modifier.align(Alignment.TopEnd)) {
+                                            Icon(Icons.Default.Close,"Voltar à capa")
+                                        }
+                                    }
+                                }
+                                Text(current.ifBlank { if (lines.isNullOrEmpty()) "" else if (flipped) "Toque para ver a capa" else "Toque na capa para ver a letra" },
+                                    Modifier.fillMaxWidth().clickable { flipped=!flipped }.padding(vertical=9.dp),
+                                    textAlign=TextAlign.Center,maxLines=2,overflow=TextOverflow.Ellipsis,fontSize=14.sp,fontWeight=FontWeight.SemiBold)
+                                title()
+                                progress()
+                                controls()
+                                volume()
+                                Row(Modifier.fillMaxWidth().playerSwipe(up={showQueue=true},down=::back),horizontalArrangement=Arrangement.SpaceEvenly,verticalAlignment=Alignment.CenterVertically) {
+                                    TextButton({ radio(); showQueue=true },enabled=enabled) {
+                                        Icon(painterResource(R.drawable.ic_radio),null); Text(" Rádio")
+                                    }
+                                    IconButton(devices) { Icon(painterResource(R.drawable.ic_devices),"Dispositivos",tint=accent) }
+                                    TextButton({showQueue=true}) { Text("Fila") }
+                                }
+                            }
+                        } else {
+                            if (queueVisible && !compact) {
+                                Row(verticalAlignment=Alignment.CenterVertically) {
+                                    Text("Autoplay",Modifier.weight(1f),fontWeight=FontWeight.Bold,fontSize=19.sp)
+                                    Switch(auto,autoChange,enabled=enabled)
+                                }
+                                if(status.isNotBlank()) Text(status,style=MaterialTheme.typography.bodySmall)
+                                queue(Modifier.weight(1f))
+                            } else Box(Modifier.weight(1f)) { lyrics() }
+                            if(!compact) progress()
+                            controls()
+                        }
+                    }
+                    if (options) {
+                        Spacer(Modifier.fillMaxSize().background(Color.Black.copy(.56f)).clickable { options=false })
+                        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color(0xFF201B22),RoundedCornerShape(topStart=18.dp,topEnd=18.dp))
+                            .navigationBarsPadding().verticalScroll(rememberScrollState()).padding(10.dp)) {
+                            listOf("Minimal","Tabbed","Chill","Beat","Sem visualizador").forEachIndexed { i,label ->
+                                if(i==2) HorizontalDivider(Modifier.padding(vertical=8.dp))
+                                val checked = if(i<2) minimal == (i==0) else mode==i-2
+                                Row(Modifier.fillMaxWidth().background(if(checked) Color.White.copy(.15f) else Color.Transparent,RoundedCornerShape(8.dp))
+                                    .clickable {
+                                        if(i<2) { minimal=i==0; prefs.edit().putBoolean("minimal",minimal).apply() }
+                                        else { mode=i-2; prefs.edit().putInt("visualizer",mode).apply() }
+                                    }.semantics { selected=checked }.padding(14.dp),verticalAlignment=Alignment.CenterVertically) {
+                                    Text(label,Modifier.weight(1f),fontSize=17.sp)
+                                    if(checked) Icon(Icons.Default.Check,null)
+                                }
+                            }
+                            if (device!=null && mode==1) Text("Beat requer áudio local. Usando Chill neste dispositivo.",Modifier.padding(10.dp))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+    }
+}
