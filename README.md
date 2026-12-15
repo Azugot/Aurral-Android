@@ -89,7 +89,7 @@ A versão de desenvolvimento usa a assinatura de depuração local. Ao trocar de
 
 ## GitHub Actions
 
-A cada push em main, pull request para main ou execução manual, GitHub Actions executa os testes, lint e monta o APK de depuração. O APK fica disponível como artefato por 30 dias. Ao enviar uma tag v* para o GitHub, o mesmo fluxo valida a compilação e cria uma versão de pré-lançamento com o APK instalável e um ZIP do código-fonte. Exemplo de tag para esta versão: v0.9.1-dev.
+A cada push em main, pull request para main ou execução manual, GitHub Actions executa os testes, lint e monta o APK de depuração. O APK fica disponível como artefato por 30 dias. Ao enviar uma tag v* para o GitHub, o mesmo fluxo valida a compilação e cria uma versão com o APK instalável e um ZIP do código-fonte. Tags com sufixo, como v0.9.1-dev, criam pré-lançamentos. Tags v0.9.1 criam versões estáveis.
 
 ```sh
 git tag v0.9.1-dev
