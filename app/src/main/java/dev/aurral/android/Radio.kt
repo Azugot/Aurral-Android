@@ -101,7 +101,7 @@ internal class RadioEngine(private val app: Aurral,private val player: Player): 
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) { message.value = tr("Rádio indisponível. Confira a conexão.", "Radio unavailable. Check your connection.") }
             finally {
-                if (message.value == preparing) message.value = ""
+                if (message.value == preparing) { message.value = "" }
                 done?.invoke(success)
             }
         }

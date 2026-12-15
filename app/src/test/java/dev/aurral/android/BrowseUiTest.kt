@@ -33,8 +33,14 @@ class BrowseUiTest {
                 if (url.encodedPath == "/api/playlists/jobs/f") previewRequests.incrementAndGet()
                 if (url.encodedPath == "/api/search/unified" && url.queryParameter("q") == "Grupo Verde") artistLookups.incrementAndGet()
                 val body = when (url.encodedPath) {
-                    "/api/playlists/status" -> """{"staticPlaylists":[{"id":"p","name":"Azul"}],
+                    "/api/playlists/status" -> """{"staticPlaylists":[{"id":"p","name":"Azul","ownerUserId":7}],
                         "flows":[{"id":"f","name":"Meu Flow","recordHistory":false}]}"""
+                    "/api/playlists/jobs/p" -> """[{"id":"first","trackName":"Rain","status":"done"},
+                        {"id":"waiting","trackName":"Sun","status":"pending"}]"""
+                    "/api/playlists/static-playlists/p/tracks/first" -> {
+                        if (request.method == "DELETE") requests.incrementAndGet()
+                        """{"success":true}"""
+                    }
                     "/api/playlists/jobs/f" -> """[{"id":"j","trackName":"Chuva","artistName":"Lua","status":"done"},
                         {"id":"l","trackName":"Brisa","status":"pending"}]"""
                     "/api/playlists/static-playlists", "/api/playlists/static-playlists/p/tracks", "/api/playlists/jobs/v/approve" -> {
@@ -50,7 +56,7 @@ class BrowseUiTest {
                     "/api/library/albums/2/cover" -> return MockResponse().setHeader("Content-Type","image/jpeg").setBody("cover")
                     "/api/library/radio" -> """{"tracks":[{"libraryTrackId":9,"libraryAlbumId":2,"title":"Farol","artist":"Sol"}]}"""
                     "/api/library/stream/2/8" -> return MockResponse().setHeader("Content-Type", "audio/mpeg").setBody("abcdef")
-                    "/api/auth/me" -> """{"user":{"username":"ana"}}"""
+                    "/api/auth/me" -> """{"user":{"username":"ana","id":7}}"""
                     "/api/library" -> """{"page":1,"hasMore":false,"artists":[{"id":1,"name":"Banda Azul"}],
                         "albums":[{"id":2,"artistId":1,"title":"Maré"}],
                         "tracks":[{"id":8,"title":"Onda","identityKey":"abc","userFavorite":false,"available":true,
@@ -455,6 +461,36 @@ class BrowseUiTest {
             assertEquals(false,player.playWhenReady)
         }
     }
+    @Test fun languageSwitchKeepsSessionAndPersistsChoice() {
+        ui.onNodeWithContentDescription("Conta").performClick()
+        ui.onNodeWithText("Português").performClick()
+        ui.onNodeWithText("English").performClick()
+        waitText("Appearance")
+        val prefs = RuntimeEnvironment.getApplication().getSharedPreferences("appearance", 0)
+        assertEquals(true, prefs.getBoolean("english", false))
+        ui.onNodeWithContentDescription("Close").performClick()
+        waitText("Your library")
+        ui.onNodeWithContentDescription("Account").performClick()
+        ui.onNodeWithText("English").performClick()
+        ui.onNodeWithText("Português").performClick()
+        waitText("Armazenamento")
+        assertEquals(false, prefs.getBoolean("english", true))
+    }
+
+    @Test fun editorShowsPendingTracksAndConfirmsRemoval() {
+        ui.onNodeWithText("Playlists").performScrollTo().performClick()
+        waitText("Azul")
+        ui.onNodeWithText("Azul").performClick()
+        waitText("Editar playlist")
+        ui.onNodeWithText("Editar playlist").performClick()
+        waitText("Sun")
+        ui.onAllNodes(isToggleable())[0].performClick()
+        ui.onNodeWithText("Remover").performClick()
+        assertEquals(0, requests.get())
+        ui.onNodeWithText("Confirmar").performClick()
+        ui.waitUntil(5000) { requests.get() == 1 }
+    }
+
     @Test fun setsDownloadQualityFromAccount() {
         ui.onNodeWithContentDescription("Conta").performClick()
         ui.onNodeWithText("Armazenamento").performClick()
