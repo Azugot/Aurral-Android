@@ -100,7 +100,7 @@ O APK do fluxo usa a chave de depuração gerada pelo Android SDK. Serve para in
 
 ## Licenças de terceiros
 
-Aurral Android é distribuído sob a licença MIT deste repositório. O decodificador jFLAC 1.5.2 é separado e distribuído sob LGPL 2.1. O código-fonte original e a licença estão em app/src/main/assets/licenses.
+Aurral Android é dedicado ao domínio público sob a Unlicense deste repositório. O decodificador jFLAC 1.5.2 é separado e distribuído sob LGPL 2.1. O código-fonte original e a licença estão em app/src/main/assets/licenses.
 
 ## Experimentar
 
