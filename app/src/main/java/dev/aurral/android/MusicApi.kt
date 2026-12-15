@@ -14,7 +14,8 @@ internal fun HttpUrl.withId(id: String): HttpUrl {
 }
 
 data class MusicList(val id: String, val name: String, val flow: Boolean, val size: Int?,
-    val synced: Boolean, val history: Boolean)
+    val synced: Boolean, val history: Boolean, val owner: Long? = null,
+    val members: Map<Long,String> = emptyMap(), val availability: Boolean = false, val revision: Long = 0)
 
 data class ListContents(val playable: List<Track>, val unavailable: Int)
 data class JobRow(val title: String, val artist: String, val status: String, val label: String,
@@ -38,14 +39,21 @@ suspend fun AurralApi.lists(session: Session): List<MusicList> {
     fun parse(key: String, flow: Boolean) = data.objects(key).mapNotNull {
         val id = it.text("id").ifBlank { return@mapNotNull null }
         MusicList(id, it.text("name").ifBlank { id }, flow, it.optInt("trackCount", -1).takeIf { n -> n >= 0 },
-            it.optJSONObject("importSource")?.optBoolean("syncEnabled") == true, it.optBoolean("recordHistory", true))
+            it.optJSONObject("importSource")?.optBoolean("syncEnabled") == true, it.optBoolean("recordHistory", true),
+            it.optLong("ownerUserId").takeIf { n -> n > 0 },
+            it.objects("members").associate { member -> member.optLong("id") to member.text("username") },
+            it.optBoolean("showTrackAvailability"), it.optLong("artworkRevision"))
     }
     return parse("staticPlaylists", false) + parse("flows", true)
 }
 
-suspend fun AurralApi.contents(session: Session, list: MusicList): ListContents {
+internal suspend fun AurralApi.playlistJobs(session: Session, list: MusicList): List<JSONObject> {
     val url = session.url.resolve("api/playlists/jobs/")!!.withId(list.id)
-    val jobs = request(url, session.token, routeIp = session.routeIp, array = true).objects("items")
+    return request(url, session.token, routeIp = session.routeIp, array = true).objects("items")
+}
+
+suspend fun AurralApi.contents(session: Session, list: MusicList): ListContents {
+    val jobs = playlistJobs(session, list)
     val playable = jobs.mapNotNull {
         val id = it.text("id")
         if (it.text("status") != "done" || id.isBlank()) return@mapNotNull null

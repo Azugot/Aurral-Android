@@ -68,18 +68,20 @@ internal fun LibraryBrowser(screen:Screen,model:LibraryModel,saved: Map<String,B
                 items(lists,key={"p:"+it.flow+it.id}) { list ->
                     val type = (if(list.flow) "Flow" else "Playlist") + (list.size?.let { " · "+it+" faixas" } ?: "")
                     ShelfEntry(grid,list.name,type,saved[digest("list:"+list.id)]==true,{model.openList(list)}) { mod ->
+                        PlaylistImage(list, mod) {
                         val cached = model.listArt[list.id]
                         if (cached == null) LaunchedEffect(list) { model.preview(list) }
-                        if (!cached.isNullOrEmpty()) DownloadArt(cached,mod)
+                        if (!cached.isNullOrEmpty()) DownloadArt(cached,Modifier.fillMaxSize())
                         else {
                             val tint = Color.hsv((list.name.hashCode() and 0x7fffffff)%360f,.58f,.75f)
-                            Box(mod.background(Brush.linearGradient(listOf(tint,lerp(tint,Color.Black,.75f))),RoundedCornerShape(7.dp)),
+                            Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(tint,lerp(tint,Color.Black,.75f))),RoundedCornerShape(7.dp)),
                                 contentAlignment=Alignment.Center) {
                                 Icon(painterResource(if(list.flow) R.drawable.ic_discover else R.drawable.ic_queue),null,
                                     Modifier.fillMaxSize(.48f),tint=Color.White)
                             }
                         }
                     }
+                }
                 }
                 item(span={GridItemSpan(maxLineSpan)}) {
                     Column(Modifier.fillMaxWidth().padding(16.dp)) {

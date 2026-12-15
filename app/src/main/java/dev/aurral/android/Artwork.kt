@@ -130,3 +130,16 @@ internal fun coverColors(path: String): Pair<androidx.compose.ui.graphics.Color,
         }.value
     }
 }
+
+@Composable
+internal fun PlaylistImage(list: MusicList, modifier: Modifier, fallback: @Composable () -> Unit) {
+    val art = LocalArt.current
+    val path = "api/playlists/artwork/" + list.id + "?w=512&v=" + list.revision
+    val source = artworkUrl(art.session.url, path)
+    var loaded by remember(source) { mutableStateOf(false) }
+    Box(modifier.clip(RoundedCornerShape(7.dp)), contentAlignment = Alignment.Center) {
+        if (!loaded) fallback()
+        if (source != null) AsyncImage(source.toString(), null, art.loader, Modifier.matchParentSize(),
+            contentScale = ContentScale.Crop, onSuccess = { loaded = true }, onError = { loaded = false })
+    }
+}

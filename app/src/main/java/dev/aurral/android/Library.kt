@@ -63,6 +63,7 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
     var remote by rememberSaveable { mutableStateOf(false) }
     var chosen by remember { mutableStateOf<Track?>(null) }
     var reload by remember { mutableIntStateOf(0) }
+    var editing by remember { mutableStateOf(false) }
     var logout by remember { mutableStateOf(false) }
     var current by remember(player) { mutableStateOf(player?.currentMediaItem?.mediaId) }
     var localArt by remember(player) { mutableStateOf(player?.currentMediaItem?.song()?.cover.orEmpty()) }
@@ -149,6 +150,9 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
                     else Icon(Icons.Default.Search,if (offline) "Pesquisar downloads" else "Pesquisar biblioteca")
                 } else {
                     IconButton({ if (screen.tab == Tab.ACTIVITY) reload++ else model.refresh() }, enabled = !screen.busy) { Icon(Icons.Default.Refresh, "Atualizar") }
+                }
+                if (root && screen.kind == "lists" && !disconnected) IconButton({ editing = true }) {
+                    Icon(Icons.Default.Add, "Nova playlist")
                 }
                 if (root && !browsing) IconButton({ logout = true }) { Icon(Icons.Default.Person, "Conta") }
             }
@@ -249,6 +253,12 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
                                         }
                                     } else if (!screen.busy && screen.error == null) {
                                         item { ListSummary(screen, player != null) { play(0) } }
+                                        if (!disconnected && !screen.mix.flow) item {
+                                            OutlinedButton({ editing = true }, Modifier.padding(horizontal = 16.dp)) {
+                                                Icon(Icons.Default.Edit, null)
+                                                Text("Editar playlist", Modifier.padding(start = 8.dp))
+                                            }
+                                        }
                                     }
                                 }
                                 if ((screen.parent?.artist == false || screen.mix != null) && screen.tracks.isNotEmpty()) item {
@@ -356,8 +366,12 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
                 confirmButton = { Button({ model.offline(track,true); removeCopy = null }) { Text("Remover") } },
                 dismissButton = { TextButton({ removeCopy = null }) { Text("Voltar") } })
         }
+        if (editing) PlaylistEditor(session, screen.mix, { editing = false }) { updated, removed ->
+            editing = false
+            model.playlistChanged(updated, removed)
+        }
         chosen?.let { song ->
-            PlaylistPicker(session, song, { chosen = null }) {
+            PlaylistPicker(session, song.copy(job = null), { chosen = null }) {
                 chosen = null
                 model.playlistChanged()
                 scope.launch { notices.showSnackbar("Faixa enviada para a playlist.") }
@@ -448,7 +462,7 @@ private fun Filters(screen: Screen, model: LibraryModel) {
 }
 
 @Composable
-private fun SectionTabs(labels: List<String>, active: Int, select: (Int) -> Unit) {
+internal fun SectionTabs(labels: List<String>, active: Int, select: (Int) -> Unit) {
     val scroll = rememberScrollState()
     Row(Modifier.fillMaxWidth().horizontalScroll(scroll).padding(horizontal = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -501,7 +515,7 @@ private fun SongRow(track: Track, enabled: Boolean, active: Boolean, pending: Bo
             IconButton({ menu = true }, enabled = enabled) { Icon(Icons.Default.MoreVert, "Opções de ${track.title}") }
             DropdownMenu(menu, { menu = false }) {
                 DropdownMenuItem({ Text("Tocar a seguir") }, { menu = false; enqueue(true) })
-                if (track.job == null && track.id > 0 && track.albumId > 0)
+                if (track.id > 0 && track.albumId > 0)
                     DropdownMenuItem({ Text("Adicionar à playlist") }, { menu = false; add() })
                 if (track.job != null || (track.id > 0 && track.albumId > 0)) DropdownMenuItem({
                     Text(if (saved) "Remover do aparelho" else if (saving) "Cancelar download local" else "Salvar offline")

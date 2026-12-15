@@ -36,7 +36,12 @@ internal fun PlaylistRow(list: MusicList, open: () -> Unit) {
 internal fun ListSummary(screen: Screen, enabled: Boolean, play: () -> Unit) {
     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         val count = screen.tracks.size
-        if (count > 0) DownloadArt(screen.tracks,Modifier.align(Alignment.CenterHorizontally).widthIn(max=208.dp).fillMaxWidth(.52f).aspectRatio(1f))
+        screen.mix?.let { list ->
+            PlaylistImage(list, Modifier.align(Alignment.CenterHorizontally).widthIn(max=208.dp).fillMaxWidth(.52f).aspectRatio(1f)) {
+                if (count > 0) DownloadArt(screen.tracks, Modifier.fillMaxSize())
+                else Icon(painterResource(R.drawable.ic_queue), null, Modifier.size(56.dp))
+            }
+        }
         Text(screen.mix?.name.orEmpty(),style=MaterialTheme.typography.headlineSmall)
         if (count > 0) Button(play, enabled = enabled) {
             Text(if (count == 1) "Tocar 1 faixa" else "Tocar $count faixas")

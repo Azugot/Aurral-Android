@@ -78,6 +78,7 @@ fun message(error: Exception): String = when (error) {
 }
 
 class LibraryModel(application: Application) : AndroidViewModel(application) {
+    private val coverRevisions = mutableMapOf<String,Long>()
     val listArt = androidx.compose.runtime.mutableStateMapOf<String,List<Track>>()
     private val previews = kotlinx.coroutines.sync.Semaphore(2)
     suspend fun preview(list: MusicList) {
@@ -372,7 +373,7 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
         }
         if (current.kind == "lists") {
             state.value = if (current.mix == null) {
-                val lists = app.api.lists(session).filter { it.name.contains(current.query.trim(), true) }
+                val lists = app.api.lists(session).map { it.copy(revision = coverRevisions[it.id] ?: it.revision) }.filter { it.name.contains(current.query.trim(), true) }
                 current.copy(busy = false, lists = lists)
             } else {
                 val result = app.api.contents(session, current.mix)
@@ -640,7 +641,15 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun playlistChanged() {
+    fun playlistChanged(updated: MusicList? = null, removed: Boolean = false) {
+        for (i in history.indices) if (history[i].kind == "lists") history[i] = history[i].copy(busy = true)
+        val page = state.value
+        if (removed) up()
+        else if (page.kind == "lists") {
+            val edited = updated?.copy(revision = System.currentTimeMillis())
+            if (edited != null) coverRevisions[edited.id] = edited.revision
+            refresh(page.copy(mix = edited ?: page.mix))
+        }
         listArt.clear()
         if (tabs[Tab.LIBRARY]?.kind == "lists") tabs.remove(Tab.LIBRARY)
     }

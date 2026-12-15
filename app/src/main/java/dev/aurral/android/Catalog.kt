@@ -39,6 +39,7 @@ private const val MBID = "[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-
 private val artistPhoto = Regex("api/artists/$MBID/image")
 private val cachedName = Regex("[a-fA-F0-9]{64}[.][a-zA-Z0-9]+")
 private val libraryCover = Regex("api/library/(artists|albums)/[0-9]+/cover")
+private val playlistCover = Regex("api/playlists/artwork/[a-zA-Z0-9_-]+")
 private val catalogCover = Regex("api/artists/release-group/[A-Za-z0-9-]+/cover/image")
 
 internal fun allowedArtwork(base: HttpUrl, target: HttpUrl): Boolean {
@@ -47,7 +48,7 @@ internal fun allowedArtwork(base: HttpUrl, target: HttpUrl): Boolean {
     val path = target.encodedPath
     if (!path.startsWith(base.encodedPath)) return false
     val local = path.removePrefix(base.encodedPath)
-    return artistPhoto.matches(local) || libraryCover.matches(local) || catalogCover.matches(local) ||
+    return playlistCover.matches(local) || artistPhoto.matches(local) || libraryCover.matches(local) || catalogCover.matches(local) ||
         local.startsWith("api/image-proxy/") || local == "api/image-proxy"
 }
 

@@ -10,6 +10,7 @@ import okhttp3.HttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import org.json.JSONObject
@@ -53,11 +54,12 @@ class AurralApi(client: OkHttpClient = OkHttpClient()) {
     }
 
     internal suspend fun request(
-        url: HttpUrl, token: String? = null, body: JSONObject? = null, routeIp: String? = null, array: Boolean = false
+        url: HttpUrl, token: String? = null, body: JSONObject? = null, routeIp: String? = null, array: Boolean = false,
+        verb: String = if (body == null) "GET" else "POST", upload: RequestBody? = null
     ): JSONObject {
         val request = Request.Builder().url(url).apply {
             if (token != null) header("Authorization", "Bearer $token")
-            if (body != null) post(body.toString().toRequestBody("application/json".toMediaType()))
+            method(verb, upload ?: body?.toString()?.toRequestBody("application/json".toMediaType()))
         }.build()
         return suspendCancellableCoroutine { continuation ->
             val call = http.forDestination(url, routeIp).newCall(request)
