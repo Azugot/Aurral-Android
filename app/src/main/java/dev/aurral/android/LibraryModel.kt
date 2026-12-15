@@ -40,6 +40,7 @@ data class Screen(
     val tab: Tab = Tab.LIBRARY,
     val kind: String = "tracks",
     val parent: CardItem? = null,
+    val entries: List<PlaylistEntry> = emptyList(),
     val mix: MusicList? = null,
     val lists: List<MusicList> = emptyList(),
     val groups: List<SavedGroup> = emptyList(),
@@ -383,7 +384,7 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
                     app.playlistAliases[it.stream(session.url).toString()] = it.id.toString()
                 }
                 listArt[current.mix.id] = result.playable.distinctBy { it.cover }.take(4)
-                current.copy(busy = false, tracks = result.playable, unavailable = result.unavailable)
+                current.copy(busy = false, tracks = result.playable, entries = result.entries, unavailable = result.unavailable)
             }
             return
         }

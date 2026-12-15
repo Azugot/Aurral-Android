@@ -366,7 +366,7 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
                 confirmButton = { Button({ model.offline(track,true); removeCopy = null }) { Text(tr("Remover", "Remove")) } },
                 dismissButton = { TextButton({ removeCopy = null }) { Text(tr("Voltar", "Back")) } })
         }
-        if (editing) PlaylistEditor(session, screen.mix, { editing = false }) { updated, removed ->
+        if (editing) PlaylistEditor(session, screen.mix, screen.entries, { editing = false }) { updated, removed ->
             editing = false
             model.playlistChanged(updated, removed)
         }

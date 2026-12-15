@@ -17,7 +17,8 @@ data class MusicList(val id: String, val name: String, val flow: Boolean, val si
     val synced: Boolean, val history: Boolean, val owner: Long? = null,
     val members: Map<Long,String> = emptyMap(), val availability: Boolean = false, val revision: Long = 0)
 
-data class ListContents(val playable: List<Track>, val unavailable: Int)
+data class PlaylistEntry(val id: String, val title: String, val artist: String, val ready: Boolean)
+data class ListContents(val playable: List<Track>, val unavailable: Int, val entries: List<PlaylistEntry>)
 data class JobRow(val title: String, val artist: String, val status: String, val label: String,
     val detail: String, val job: String, val canReview: Boolean, val canCancel: Boolean)
 data class JobPage(val rows: List<JobRow>, val paused: Boolean, val total: Int, val hasNext: Boolean)
@@ -64,7 +65,10 @@ suspend fun AurralApi.contents(session: Session, list: MusicList): ListContents 
             it.text("albumName").ifBlank { it.text("album") }, job = id, artwork = it.text("artworkUrl"),
             recordHistory = list.history)
     }
-    return ListContents(playable, jobs.size - playable.size)
+    return ListContents(playable, jobs.size - playable.size, jobs.map {
+        PlaylistEntry(it.text("id"), it.text("trackName").ifBlank { it.text("title") },
+            it.text("artistName").ifBlank { it.text("artist") }, it.text("status") == "done")
+    })
 }
 
 suspend fun AurralApi.addTrack(session: Session, track: Track, list: MusicList?, name: String = "") {

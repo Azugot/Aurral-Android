@@ -482,7 +482,7 @@ class BrowseUiTest {
         waitText("Azul")
         ui.onNodeWithText("Azul").performClick()
         waitText("Editar playlist")
-        ui.onNodeWithText("Editar playlist").performClick()
+        ui.onNodeWithText("Editar playlist").performScrollTo().assertIsDisplayed().performClick()
         waitText("Sun")
         ui.onAllNodes(isToggleable())[0].performClick()
         ui.onNodeWithText("Remover").performClick()

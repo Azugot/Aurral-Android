@@ -24,7 +24,7 @@ import org.json.JSONObject
 private data class EditPrompt(val label: String, val run: () -> Unit)
 
 @Composable
-internal fun PlaylistEditor(session: Session, list: MusicList?, close: () -> Unit,
+internal fun PlaylistEditor(session: Session, list: MusicList?, rows: List<PlaylistEntry>, close: () -> Unit,
     done: (MusicList?, Boolean) -> Unit) {
     val app = LocalContext.current.applicationContext as Aurral
     val api = app.api
@@ -36,7 +36,6 @@ internal fun PlaylistEditor(session: Session, list: MusicList?, close: () -> Uni
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var prompt by remember { mutableStateOf<EditPrompt?>(null) }
-    var jobs by remember { mutableStateOf<List<JSONObject>?>(null) }
     var selected by remember { mutableStateOf(setOf<String>()) }
     var targets by remember { mutableStateOf<List<MusicList>?>(null) }
     var query by remember { mutableStateOf("") }
@@ -54,9 +53,6 @@ internal fun PlaylistEditor(session: Session, list: MusicList?, close: () -> Uni
             userId = user.optLong("id", -1L)
             owner = user.text("role") == "admin" || userId == list.owner
         } catch (e: CancellationException) { throw e }
-        catch (e: Exception) { error = message(e) }
-        try { jobs = api.playlistJobs(session, list) }
-        catch (e: CancellationException) { throw e }
         catch (e: Exception) { error = message(e) }
     }
     LaunchedEffect(query) {
@@ -225,9 +221,7 @@ internal fun PlaylistEditor(session: Session, list: MusicList?, close: () -> Uni
                         }
                     }
                 } else {
-                    val rows = jobs.orEmpty()
-                    if (jobs == null && error == null) LinearProgressIndicator()
-                    if (jobs?.isEmpty() == true) Text(tr("Adicione faixas da biblioteca.", "Add tracks from your library."))
+                    if (rows.isEmpty()) Text(tr("Adicione faixas da biblioteca.", "Add tracks from your library."))
                     if (selected.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(selected.size.toString(), Modifier.weight(1f))
                         val body = JSONObject().put("jobIds", JSONArray(selected.toList()))
@@ -239,19 +233,18 @@ internal fun PlaylistEditor(session: Session, list: MusicList?, close: () -> Uni
                     }
                     LazyColumn {
                         itemsIndexed(rows) { index, row ->
-                            val id = row.text("id")
+                            val id = row.id
                             val checked = id in selected
                             fun move(to: Int) {
-                                val order = rows.map { it.getString("id") }.toMutableList()
+                                val order = rows.map { it.id }.toMutableList()
                                 order.add(to, order.removeAt(index))
                                 edit("PUT", "track-order", JSONObject().put("jobIds", JSONArray(order)))
                             }
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Checkbox(checked, { selected = if (it) selected + id else selected - id }, enabled = !busy && id.isNotBlank())
                                 Column(Modifier.weight(1f)) {
-                                    ItemTitle(row.text("trackName").ifBlank { row.text("title") },
-                                        row.text("artistName").ifBlank { row.text("artist") })
-                                    if (row.text("status") != "done") TextButton({
+                                    ItemTitle(row.title, row.artist)
+                                    if (!row.ready) TextButton({
                                         edit("POST", "tracks/$id/research", JSONObject())
                                     }) { Text(tr("Buscar novamente", "Search again")) }
                                 }
