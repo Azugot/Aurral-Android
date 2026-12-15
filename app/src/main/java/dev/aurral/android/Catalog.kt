@@ -14,6 +14,7 @@ data class Shelf(val key: String, val albums: List<CardItem>) {
         "newest" -> tr("Adicionados recentemente", "Recently added")
         "played" -> tr("Ouvidos recentemente", "Recently played")
         "plays" -> tr("Mais ouvidos", "Most played")
+        "released" -> tr("Lançamentos", "New releases")
         else -> tr("Redescubra", "Rediscover")
     }
 }
@@ -58,7 +59,7 @@ internal fun allowedArtwork(base: HttpUrl, target: HttpUrl): Boolean {
     val path = target.encodedPath
     if (!path.startsWith(base.encodedPath)) return false
     val local = path.removePrefix(base.encodedPath)
-    return playlistCover.matches(local) || artistPhoto.matches(local) || libraryCover.matches(local) || catalogCover.matches(local) ||
+    return local == "api/hub-link/friends/art" || playlistCover.matches(local) || artistPhoto.matches(local) || libraryCover.matches(local) || catalogCover.matches(local) ||
         local.startsWith("api/image-proxy/") || local == "api/image-proxy"
 }
 
@@ -72,15 +73,21 @@ fun artworkUrl(base: HttpUrl, path: String): HttpUrl? {
     return base.resolve(local)?.takeIf { allowedArtwork(base, it) }
 }
 
-suspend fun AurralApi.home(session: Session): List<Shelf> {
+data class Overview(val shelves: List<Shelf>, val genres: List<String>, val count: Int?)
+suspend fun AurralApi.home(session: Session) = overview(session).shelves
+
+suspend fun AurralApi.overview(session: Session): Overview {
     val data = request(session.url.resolve("api/library/home?limit=12")!!, session.token, routeIp = session.routeIp)
     val albums = data.albumCards().associateBy { it.id }
     val rails = data.getJSONObject("rails")
-    return listOf("newest", "played", "plays", "random").mapNotNull { key ->
+    val shelves = listOf("newest", "played", "plays", "random", "released").mapNotNull { key ->
         val ids = rails.optJSONArray(key) ?: return@mapNotNull null
         val items = (0 until ids.length()).mapNotNull { albums[ids.optLong(it)] }.distinctBy { it.id }
         if (items.isEmpty()) null else Shelf(key, items)
     }
+    val genres = data.objects("genres").sortedByDescending { it.optInt("tracks") }
+        .map { it.text("name") }.filter(String::isNotBlank).distinct()
+    return Overview(shelves, genres, data.optInt("trackTotal", -1).takeIf { it >= 0 })
 }
 
 private fun JSONObject.suggestion() = Suggestion(text("name"),

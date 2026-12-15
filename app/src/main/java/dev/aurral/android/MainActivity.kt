@@ -31,12 +31,12 @@ import androidx.media3.session.SessionToken
 private val palette = lightColorScheme(
     primary = Color(0xFF4D4C68), onPrimary = Color.White,
     secondary = Color(0xFF686481), secondaryContainer = Color(0xFFE4DEEE),
-    onSecondaryContainer = Color(0xFF38364D), background = Color(0xFFF4F1E6),
-    surface = Color(0xFFF4F1E6), surfaceVariant = Color(0xFFEAE6DA),
-    surfaceContainer = Color(0xFFF1EDE3), surfaceContainerHigh = Color(0xFFFAF8EF),
-    surfaceContainerHighest = Color(0xFFEAE6DA), onSurfaceVariant = Color(0xFF67657B),
+    onSecondaryContainer = Color(0xFF38364D), background = Color(0xFFFAEDF3),
+    surface = Color(0xFFFAEDF3), surfaceVariant = Color(0xFFEFDDE6),
+    surfaceContainer = Color(0xFFF6E8EF), surfaceContainerHigh = Color(0xFFFFF6FB),
+    surfaceContainerHighest = Color(0xFFEFDDE6), onSurfaceVariant = Color(0xFF67657B),
     onBackground = Color(0xFF37364E), onSurface = Color(0xFF37364E),
-    outline = Color(0xFF817C91), outlineVariant = Color(0xFFD7D3CC)
+    outline = Color(0xFF817C91), outlineVariant = Color(0xFFDFD1DB)
 )
 
 internal val night = darkColorScheme(
@@ -67,7 +67,7 @@ class MainActivity : ComponentActivity() {
                 bars.isAppearanceLightStatusBars = !dark
                 bars.isAppearanceLightNavigationBars = !dark
             }
-            MaterialTheme(colorScheme = if (dark) night else palette) {
+            MaterialTheme(colorScheme = if (dark) night else palette, typography = appType) {
                 Surface(Modifier.fillMaxSize()) {
                     Box(Modifier.safeDrawingPadding().imePadding(), contentAlignment = Alignment.Center) {
                         if (screen.session == null) Login(screen, model)

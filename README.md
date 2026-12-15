@@ -23,8 +23,9 @@ This independent project is in development. It targets **Android 8.0 or later** 
 | Area | What you can do |
 | --- | --- |
 | Discover and Search | Browse recommendations, recent additions and most-played albums. Search the library and catalog, then request missing albums. |
-| Library | Switch between list and grid views, sort collections, favorite tracks and browse downloaded items. |
-| Playlists | Create a playlist, add tracks from a song menu, or open **Edit playlist** to search, reorder, remove or move selections. Owners can rename lists, manage collaborators, adjust sync and history, and change artwork. |
+| Library | Start in Overview for genre shortcuts, album shelves and library playback. Switch between list and grid views, sort collections, favorite tracks and browse downloaded items. |
+| More → Profile | Compare your top artists, albums, tracks and listening patterns over 30 days, six months or all time. Charts depend on the data available from your server. |
+| Playlists | Create a playlist, add tracks from a song menu, or tap the pencil to search, reorder, remove or move selections. Open the playlist menu to queue or share a link that requires access to your server. Owners can rename lists, manage collaborators, adjust sync and history, and change artwork. |
 | Now Playing | Manage the queue, start radio, toggle autoplay and tap the cover to see lyrics. Use full screen for Minimal or Tabbed layouts with Chill, Beat or a black background. Beat uses local audio. |
 | Devices | Select a remote player to control it. Use **Move playback** to replace the destination queue and transfer playback. Enable incoming control under Account while the app is open. |
 | Activity | Follow server downloads and review pending files when your account has permission. |
@@ -76,3 +77,5 @@ When reporting an issue, include the app, Android and Aurral versions, steps to 
 The Android client is released under [The Unlicense](LICENSE). Thanks to the [Aurral project](https://github.com/lklynet/aurral) for the server and API.
 
 The app uses jFLAC 1.5.2 under the LGPL. The [license and library source archive](app/src/main/assets/licenses) ship with the app. To rebuild with another compatible version, change the `org.jflac:jflac-codec` dependency in `app/build.gradle.kts` and run `./gradlew assembleDebug`.
+
+The interface uses [Plus Jakarta Sans](app/src/main/assets/licenses/plusjakartasans.txt) and [Mona Sans](app/src/main/assets/licenses/monasans.txt), bundled under the SIL Open Font License for offline use.

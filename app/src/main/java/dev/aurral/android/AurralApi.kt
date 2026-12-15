@@ -134,15 +134,18 @@ class AurralApi(client: OkHttpClient = OkHttpClient()) {
 
     suspend fun library(
         session: Session, query: String, page: Int = 1, favorites: Boolean = false,
-        kind: String = "tracks", parent: CardItem? = null
+        kind: String = "tracks", parent: CardItem? = null, genre: String = "", sort: String = "",
+        pageSize: Int = if (parent?.artist == false) 100 else 40
     ): Page {
         val url = session.url.resolve("api/library")!!.newBuilder()
             .addQueryParameter("kind", kind)
             .addQueryParameter("compact", "true")
             .addQueryParameter("availableOnly", "true")
-            .addQueryParameter("pageSize", if (parent?.artist == false) "100" else "40")
+            .addQueryParameter("pageSize", pageSize.toString())
             .addQueryParameter("page", page.toString())
             .apply {
+                if (genre.isNotBlank()) addQueryParameter("genre", genre)
+                if (sort.isNotBlank()) addQueryParameter("sort", sort)
                 if (favorites) addQueryParameter("favorite", "true")
                 if (query.isNotBlank()) addQueryParameter("query", query.trim())
                 if (parent != null) {

@@ -13,7 +13,7 @@ import androidx.compose.ui.unit.sp
 internal fun LazyListScope.heading(title: String) {
     item {
         Text(title, Modifier.padding(start = 16.dp, top = 18.dp, bottom = 10.dp),
-            fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            style = headingStyle(20))
     }
 }
 
@@ -23,8 +23,8 @@ private fun LazyListScope.albumRail(title: String, cards: List<CardItem>, model:
     item {
         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             items(cards, key = { it.id }) { album ->
-                Column(Modifier.width(148.dp).clickable { model.open(album) }) {
-                    Cover(album.image(360), Modifier.size(148.dp), album.artist || title == tr("Adicionados recentemente", "Recently added"))
+                Column(Modifier.width(158.dp).clickable { model.open(album) }) {
+                    Cover(album.image(360), Modifier.size(158.dp), album.artist || title == tr("Adicionados recentemente", "Recently added"))
                     Spacer(Modifier.height(8.dp))
                     ItemTitle(album.title, album.subtitle)
                 }
@@ -53,7 +53,7 @@ private fun LazyListScope.artists(title: String, items: List<Suggestion>, model:
 internal fun LazyListScope.discoveryRows(screen: Screen, model: LibraryModel, mode: Int) {
     item {
         Text(tr("Descobrir", "Discover"), Modifier.padding(start = 16.dp, top = 18.dp, bottom = 6.dp),
-            fontSize = 28.sp, fontWeight = FontWeight.Bold)
+            style = headingStyle(28))
     }
     val rails = when (mode) {
         1 -> emptyList()

@@ -1,8 +1,8 @@
 <resources>
     <style name="Theme.Aurral" parent="android:style/Theme.Material.Light.NoActionBar">
-        <item name="android:windowBackground">#F4F1E6</item>
-        <item name="android:statusBarColor">#F4F1E6</item>
-        <item name="android:navigationBarColor">#F4F1E6</item>
+        <item name="android:windowBackground">#FAEDF3</item>
+        <item name="android:statusBarColor">#FAEDF3</item>
+        <item name="android:navigationBarColor">#FAEDF3</item>
         <item name="android:fontFamily">sans</item>
     </style>
 </resources>

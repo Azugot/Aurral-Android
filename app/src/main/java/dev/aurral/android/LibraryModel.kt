@@ -39,6 +39,9 @@ data class Screen(
     val next: Int? = null,
     val tab: Tab = Tab.LIBRARY,
     val kind: String = "tracks",
+    val overview: Overview? = null,
+    val genre: String = "",
+    val sort: String = "",
     val parent: CardItem? = null,
     val entries: List<PlaylistEntry> = emptyList(),
     val mix: MusicList? = null,
@@ -203,7 +206,7 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
             else {
                 app.session = session
                 updateGroups(session)
-                state.value = Screen(session = session, busy = true)
+                state.value = Screen(session = session, busy = true, kind = "overview")
                 setOffline(!reachable(session))
                 if (disconnected.value) {
                     state.value = Screen(session = session, kind = "offline")
@@ -261,7 +264,7 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
         withContext(Dispatchers.IO) { store.save(session) }
         app.session = session
         updateGroups(session)
-        state.value = Screen(session = session, busy = true)
+        state.value = Screen(session = session, busy = true, kind = "overview")
         load()
     }
 
@@ -314,7 +317,7 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
         tabs[root.tab] = root
         history.clear()
         if (query != null) show(fresh(tab).copy(query = query))
-        else tabs[tab]?.let(::restore) ?: show(fresh(tab))
+        else tabs[tab]?.let(::restore) ?: show(if (tab == Tab.LIBRARY) fresh(tab).copy(kind = "overview") else fresh(tab))
     }
 
     fun findAlbum(title: String) {
@@ -322,6 +325,20 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
         tabs[root.tab] = root
         history.clear()
         show(fresh(Tab.LIBRARY).copy(kind = "albums", query = title))
+    }
+
+    fun profile() {
+        if (state.value.kind == "profile") return
+        history.addLast(state.value)
+        job?.cancel()
+        state.value = fresh().copy(kind = "profile")
+    }
+
+    fun showDownloads() {
+        val root = history.firstOrNull() ?: state.value
+        tabs[root.tab] = root
+        history.clear()
+        show(fresh(Tab.LIBRARY).copy(kind = "offline"))
     }
 
     fun open(item: CardItem) {
@@ -339,13 +356,17 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun refresh(screen: Screen = state.value) = show(fresh(screen.tab).copy(
-        parent = screen.parent, mix = screen.mix, group = screen.group, kind = screen.kind, query = screen.query, favorites = screen.favorites))
+        parent = screen.parent, mix = screen.mix, genre = screen.genre, sort = screen.sort, group = screen.group, kind = screen.kind, query = screen.query, favorites = screen.favorites))
 
-    fun search(query: String) = show(fresh().copy(query = query, group = state.value.group, kind = state.value.kind,
+    fun search(query: String) = show(fresh().copy(query = query, genre = state.value.genre, sort = state.value.sort, group = state.value.group, kind = state.value.kind,
         favorites = state.value.favorites), typing = true)
 
     fun filter(kind: String, favorites: Boolean) =
-        show(fresh().copy(query = if (kind == "offline") "" else state.value.query, favorites = favorites, kind = kind))
+        show(fresh().copy(query = if (kind == "offline" || kind == "overview") "" else state.value.query, favorites = favorites, kind = kind))
+    fun browseAlbums(genre: String = "", sort: String = "") {
+        show(fresh(Tab.LIBRARY).copy(kind = "albums", genre = genre, sort = sort))
+    }
+
     fun chooseGroup(index: Int) = show(fresh().copy(kind = "offline",group = index))
 
     fun more() {
@@ -374,6 +395,10 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
             state.value = current.copy(busy = false, tracks = matches, groups = groups, group = group, savedDates = dates, bytes = entries.sumOf { it.second })
             return
         }
+        if (current.kind == "overview") {
+            state.value = current.copy(busy = false, overview = app.api.overview(session))
+            return
+        }
         if (current.kind == "lists") {
             state.value = if (current.mix == null) {
                 val lists = app.api.lists(session).map { it.copy(revision = coverRevisions[it.id] ?: it.revision) }.filter { it.name.contains(current.query.trim(), true) }
@@ -384,7 +409,13 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
                     app.playlistAliases[it.stream(session.url).toString()] = it.id.toString()
                 }
                 listArt[current.mix.id] = result.playable.distinctBy { it.cover }.take(4)
-                current.copy(busy = false, tracks = result.playable, entries = result.entries, unavailable = result.unavailable)
+                val starred = if (result.playable.any { it.favoriteKey != null }) secondary {
+                    val ids = app.api.request(session.url.resolve("api/library/favorites")!!, session.token,
+                        routeIp = session.routeIp).optJSONArray("songIds")
+                    (0 until (ids?.length() ?: 0)).map { ids!!.optString(it) }.toSet()
+                } else null
+                val tracks = if (starred == null) result.playable else result.playable.map { it.copy(favorite = it.favoriteKey in starred) }
+                current.copy(busy = false, tracks = tracks, entries = result.entries, unavailable = result.unavailable)
             }
             return
         }
@@ -420,7 +451,7 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
             }
         }
         val page = app.api.library(session, current.query, current.next ?: 1,
-            current.favorites, current.kind, current.parent)
+            current.favorites, current.kind, current.parent, current.genre, current.sort)
         state.value = state.value.copy(
             busy = false,
             tracks = (state.value.tracks + page.tracks).distinctBy { it.id },

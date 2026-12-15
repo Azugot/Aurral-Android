@@ -47,7 +47,7 @@ internal fun LanguagePicker() {
 
 @Composable
 internal fun Account(session: Session, disconnected: Boolean, receive: Boolean, control: (Boolean) -> Unit,
-    compact: Boolean, rate: Int, storage: () -> Unit, appearance: () -> Unit, dismiss: () -> Unit, signOut: () -> Unit) {
+    profile: () -> Unit, compact: Boolean, rate: Int, storage: () -> Unit, appearance: () -> Unit, dismiss: () -> Unit, signOut: () -> Unit) {
     var confirm by remember { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
     val context = LocalContext.current
@@ -61,7 +61,7 @@ internal fun Account(session: Session, disconnected: Boolean, receive: Boolean, 
                         fontWeight = FontWeight.Bold)
                     IconButton(dismiss) { Icon(Icons.Default.Close, tr("Fechar","Close")) }
                 }
-                Surface(shape = RoundedCornerShape(22.dp), color = colors.primary.copy(alpha = .12f)) {
+                Surface(onClick = profile, shape = RoundedCornerShape(22.dp), color = colors.primary.copy(alpha = .12f)) {
                     Row(Modifier.fillMaxWidth().padding(18.dp), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                         Box(Modifier.size(54.dp).background(colors.primary, CircleShape), contentAlignment = Alignment.Center) {
@@ -70,6 +70,7 @@ internal fun Account(session: Session, disconnected: Boolean, receive: Boolean, 
                         Column(Modifier.weight(1f)) {
                             Text(session.username, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(session.url.toString().trimEnd('/'), style = MaterialTheme.typography.bodyMedium)
+                            Text(tr("Ver perfil", "View profile"), color = colors.primary, style = MaterialTheme.typography.labelLarge)
                             Text(if (disconnected) "Offline" else tr("Conectado", "Connected"),
                                 style = MaterialTheme.typography.labelMedium, color = colors.primary)
                         }

@@ -23,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -54,7 +55,13 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
     val focus = LocalFocusManager.current
     val states = rememberSaveableStateHolder()
     var confirm by remember { mutableStateOf<Release?>(null) }
-    val root = screen.parent == null && screen.mix == null
+    val profile = screen.kind == "profile"
+    val root = screen.parent == null && screen.mix == null && !profile
+    val overview = screen.kind == "overview"
+    var more by remember { mutableStateOf(false) }
+    var playlistMenu by remember(screen.mix) { mutableStateOf(false) }
+    var playlistFilter by remember(screen.mix) { mutableStateOf<String?>(null) }
+    var section by remember(screen.mix) { mutableStateOf(EditSection.TRACKS) }
     var discoverMode by rememberSaveable { mutableIntStateOf(0) }
     val discovering = root && screen.tab == Tab.DISCOVER
     var removeCopy by remember { mutableStateOf<Track?>(null) }
@@ -96,25 +103,62 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
             play()
         }
     }
+    val visibleTracks = remember(screen.tracks, playlistFilter) {
+        val q = playlistFilter.orEmpty().trim()
+        screen.tracks.indices.filter { i ->
+            val t = screen.tracks[i]
+            q.isEmpty() || listOf(t.title, t.artist, t.album).any { it.contains(q, true) }
+        }
+    }
     val play: (Int) -> Unit = { playTracks(screen.tracks,it) }
-    val enqueue: (Track,Boolean) -> Unit = { track,next ->
-        if (route.selected) route.queue(session,listOf(track),0,if (next) "queue_next" else "add_to_queue")
+    val queueTracks: (List<Track>,Boolean) -> Unit = { tracks,next ->
+        if (route.selected) route.queue(session,tracks,0,if (next) "queue_next" else "add_to_queue")
         else player?.run {
             val position = if (next) (currentMediaItemIndex + 1).coerceIn(0, mediaItemCount)
                 else manualQueueEnd()
-            addMediaItem(position, track.media(session.url))
+            addMediaItems(position, tracks.map { it.media(session.url) })
             if (playbackState == Player.STATE_IDLE) prepare()
             scope.launch { notices.showSnackbar(if (next) tr("Toca a seguir", "Playing next") else tr("Adicionada à fila", "Added to queue")) }
         }
     }
+    val enqueue: (Track, Boolean) -> Unit = { track, next -> queueTracks(listOf(track), next) }
+    val app = context.applicationContext as Aurral
+    val startRadio: (Track) -> Unit = { song ->
+        if (route.selected) route.submit?.invoke(org.json.JSONObject().put("type", "start_radio")
+            .put("first", song.remoteRow(session)).put("seed", song.seed()).put("label", song.title.take(200)))
+        else scope.launch {
+            val result = try { app.api.radio(session, song.seed(), listOf(song.id.toString())) }
+                catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                catch (e: Exception) { notices.showSnackbar(message(e)); return@launch }
+            if (app.session === session && !route.selected) {
+                if (result.isEmpty()) notices.showSnackbar(tr("Sem recomendações.", "No recommendations."))
+                else playTracks(listOf(song) + result, 0)
+            }
+        }
+    }
+    val downloadButton: @Composable () -> Unit = {
+        val id = digest(screen.mix?.let { "list:" + it.id } ?: "album:" + screen.parent?.id)
+        val ready = saved[id] == true
+        Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically) {
+            FilterChip(ready, { if (ready) model.deleteGroup(id) else model.downloadAll() },
+                shape = RoundedCornerShape(22.dp), border = null, label = { Text(if (ready) tr("Baixado · remover", "Downloaded · remove") else if (id in saved) tr("Completar download", "Finish download")
+                    else if (screen.mix == null) tr("Baixar álbum", "Download album") else tr("Baixar playlist", "Download playlist")) },
+                leadingIcon = { if (ready) Icon(Icons.Default.CheckCircle,tr("Remover download", "Remove download"),tint = Color(0xFF35BF75))
+                    else Icon(painterResource(R.drawable.ic_download),null) },
+                enabled = batch.isEmpty() && pending.none { it.startsWith("save:") } && (ready || !disconnected))
+            if (!ready && id in saved) TextButton({ model.deleteGroup(id) },enabled = batch.isEmpty()) { Text(tr("Remover", "Remove")) }
+        }
+    }
     val downloads by (context.applicationContext as Aurral).downloaded.collectAsStateWithLifecycle()
-    CompositionLocalProvider(LocalStyle provides style,LocalDownloads provides downloads.keys) {
+    CompositionLocalProvider(LocalStyle provides style,LocalDownloads provides downloads.keys,
+        LocalTrackOptions provides TrackOptions(model, if (disconnected || player == null) null else startRadio)) {
     ArtworkProvider(session) {
     ThemedApp(tints,if (route.selected) route.cover else localArt) {
         Column(Modifier.widthIn(max = 820.dp).fillMaxSize()) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+            val compactHeader = !root || overview || discovering
+            Row(Modifier.fillMaxWidth().padding(horizontal = if (compactHeader) 4.dp else 12.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                if (browsing) IconButton({accountOpen=true}) {
+                if (browsing && !overview) IconButton({accountOpen=true}) {
                     Box(Modifier.size(34.dp).background(MaterialTheme.colorScheme.primary,androidx.compose.foundation.shape.CircleShape),
                         contentAlignment=Alignment.Center) {
                         Text(session.username.take(1).uppercase(),color=MaterialTheme.colorScheme.onPrimary,
@@ -123,11 +167,11 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
                 }
                 if (offline) IconButton(::leaveDownloads) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack,tr("Voltar", "Back"))
-                } else if (!root) IconButton(model::up) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("Voltar", "Back")) }
-                if (discovering) {
+                } else if (!root) IconButton(model::up) { Icon(painterResource(R.drawable.ic_back_line), tr("Voltar", "Back")) }
+                if (compactHeader) {
                     Row(Modifier.weight(1f).clickable { model.select(Tab.SEARCH) }.height(48.dp),
                         verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.Search, null, Modifier.size(21.dp))
+                        Icon(painterResource(R.drawable.ic_glass), null, Modifier.size(21.dp))
                         Text(tr("Pesquisar", "Search"), Modifier.padding(start = 10.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 } else {
@@ -135,11 +179,14 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
                         fontSize = if (root && collection == null) 24.sp else 16.sp, fontWeight = FontWeight.Bold,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                if (!disconnected) IconButton({ remote = true; route.openPicker?.invoke() }) {
+                if (compactHeader) IconButton({ model.select(Tab.ACTIVITY) }) {
+                    Icon(painterResource(R.drawable.ic_inbox), tr("Caixa de entrada", "Inbox"), Modifier.size(23.dp))
+                }
+                if (!compactHeader && !disconnected) IconButton({ remote = true; route.openPicker?.invoke() }) {
                     Icon(painterResource(R.drawable.ic_devices), tr("Controle remoto", "Remote control"),
                         tint = if (route.selected) MaterialTheme.colorScheme.primary else LocalContentColor.current)
                 }
-                if (offline || browsing) IconButton({
+                if (!compactHeader && (offline || browsing)) IconButton({
                     if (searchingDownloads || screen.query.isNotEmpty()) {
                         focus.clearFocus()
                         model.search("")
@@ -148,18 +195,18 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
                 }) {
                     if (searchingDownloads || screen.query.isNotEmpty()) Icon(Icons.Default.Close,tr("Fechar pesquisa", "Close search"))
                     else Icon(Icons.Default.Search,if (offline) tr("Pesquisar downloads", "Search downloads") else tr("Pesquisar biblioteca", "Search library"))
-                } else {
+                } else if (!compactHeader) {
                     IconButton({ if (screen.tab == Tab.ACTIVITY) reload++ else model.refresh() }, enabled = !screen.busy) { Icon(Icons.Default.Refresh, tr("Atualizar", "Refresh")) }
                 }
                 if (root && screen.kind == "lists" && !disconnected) IconButton({ editing = true }) {
                     Icon(Icons.Default.Add, tr("Nova playlist", "New playlist"))
                 }
-                if (root && !browsing) IconButton({ accountOpen = true }) { Icon(Icons.Default.Person, tr("Conta", "Account")) }
+                if (root && !browsing && !compactHeader) IconButton({ accountOpen = true }) { Icon(Icons.Default.Person, tr("Conta", "Account")) }
             }
             if (discovering) {
                 SectionTabs(listOf(tr("Para você", "For you"), tr("Artistas", "Artists"), tr("Recentes", "Recent"), tr("Mais ouvidos", "Most played")), discoverMode) { discoverMode = it }
             }
-            if (root && screen.tab != Tab.DISCOVER && screen.tab != Tab.ACTIVITY && (!(offline || browsing) || searchingDownloads || screen.query.isNotEmpty())) {
+            if (root && !overview && screen.tab != Tab.DISCOVER && screen.tab != Tab.ACTIVITY && (!(offline || browsing) || searchingDownloads || screen.query.isNotEmpty())) {
                 OutlinedTextField(screen.query, model::search,
                     Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
                     shape = RoundedCornerShape(20.dp), singleLine = true,
@@ -173,10 +220,15 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
                     trailingIcon = {
-                        if (screen.query.isNotEmpty()) IconButton({ model.search("") }) { Icon(Icons.Default.Close, "Limpar") }
+                        if (screen.query.isNotEmpty()) IconButton({ model.search("") }) { Icon(Icons.Default.Close, tr("Limpar", "Clear")) }
                     })
             }
             if (browsing) Filters(screen,model)
+            if (browsing && (screen.genre.isNotEmpty() || screen.sort.isNotEmpty())) {
+                val label = screen.genre.ifEmpty { Shelf(screen.sort, emptyList()).title }
+                InputChip(true, { model.filter("overview", false) }, { Text(label) },
+                    Modifier.padding(start = 16.dp), trailingIcon = { Icon(Icons.Default.Close, tr("Voltar","Back")) })
+            }
             if (disconnected) {
                 LaunchedEffect(Unit) { remote = false }
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp),verticalAlignment = Alignment.CenterVertically) {
@@ -197,12 +249,24 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
                 alpha = .42f + .58f * entrance.value
                 translationY = 10.dp.toPx() * (1f - entrance.value)
             }) {
-                if ((discovering || screen.parent != null || screen.mix!=null) && !tints.oled) {
-                    val top = if (tints.sync || tints.base!=0) MaterialTheme.colorScheme.secondaryContainer else if (MaterialTheme.colorScheme.isDark) { if (discovering) Color(0xFF471F20) else Color(0xFF46381D) } else if (discovering) Color(0xFFFFC3D1) else Color(0xFFF4D3C6)
-                    Spacer(Modifier.fillMaxWidth().height(310.dp).background(
-                        Brush.verticalGradient(listOf(top, MaterialTheme.colorScheme.surface))))
+                if ((discovering || screen.parent != null || screen.mix != null || profile) && !tints.oled) {
+                    val artPath = screen.parent?.image(360) ?: screen.tracks.firstOrNull()?.cover.orEmpty()
+                    val colors = MaterialTheme.colorScheme
+                    val color = if (artPath.isBlank()) Color(0xFFED6477) else coverColors(artPath).first
+                    val tint by androidx.compose.animation.animateColorAsState(
+                        androidx.compose.ui.graphics.lerp(colors.surface, color, if (colors.isDark) .27f else .23f), label = "Tint")
+                    Spacer(Modifier.fillMaxWidth().height(416.dp).background(
+                        Brush.verticalGradient(listOf(tint, colors.surface))))
                 }
-                if (screen.tab == Tab.ACTIVITY) ActivityPanel(session, player.takeUnless { route.selected }, reload, model, notices)
+                if (profile) ProfilePage(session, model)
+                else if (overview) states.SaveableStateProvider("overview") {
+                    LibraryOverview(screen, model, player != null, route.selected) { songs, shuffle ->
+                        randomPlay = shuffle
+                        playTracks(songs, if (shuffle) songs.indices.random() else 0)
+                        randomPlay = false
+                    }
+                }
+                else if (screen.tab == Tab.ACTIVITY) ActivityPanel(session, player.takeUnless { route.selected }, reload, model, notices)
                 else if (browsing) states.SaveableStateProvider("collection") {
                     LibraryBrowser(screen,model,saved) { songs,index,grid ->
                         val track = songs[index]
@@ -225,9 +289,9 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
                                     item {
                                         Column(Modifier.fillMaxWidth().padding(16.dp)) {
                                             Cover(parent.image(640), Modifier.align(Alignment.CenterHorizontally)
-                                                .widthIn(max = 260.dp).fillMaxWidth(0.72f).aspectRatio(1f), parent.artist)
+                                                .widthIn(max = 330.dp).fillMaxWidth(0.78f).aspectRatio(1f), parent.artist)
                                             Spacer(Modifier.height(16.dp))
-                                            Text(parent.title, fontWeight = FontWeight.Bold, fontSize = 23.sp, lineHeight = 27.sp)
+                                            Text(parent.title, style = headingStyle(29))
                                             if (parent.subtitle.isNotBlank()) Text(parent.subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                             if (screen.tracks.isNotEmpty()) {
                                                 Spacer(Modifier.height(10.dp))
@@ -252,27 +316,29 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
                                             PlaylistRow(it) { focus.clearFocus(); model.openList(it) }
                                         }
                                     } else if (!screen.busy && screen.error == null) {
-                                        item { ListSummary(screen, player != null) { play(0) } }
-                                        if (!disconnected && !screen.mix.flow) item {
-                                            OutlinedButton({ editing = true }, Modifier.padding(horizontal = 16.dp)) {
-                                                Icon(Icons.Default.Edit, null)
-                                                Text(tr("Editar playlist", "Edit playlist"), Modifier.padding(start = 8.dp))
-                                            }
+                                        item {
+                                            ListSummary(screen, player != null, !disconnected, { shuffle ->
+                                                randomPlay = shuffle
+                                                play(if (shuffle) screen.tracks.indices.random() else 0)
+                                                randomPlay = false
+                                            }, { model.refresh() }, { playlistFilter = if (playlistFilter == null) "" else null },
+                                                { playlistMenu = true }, {
+                                                    section = if (screen.mix.synced) EditSection.MANAGE else EditSection.TRACKS
+                                                    editing = true
+                                                }) { downloadButton() }
+                                        }
+                                        if (playlistFilter != null) item {
+                                            val requester = remember { androidx.compose.ui.focus.FocusRequester() }
+                                            OutlinedTextField(playlistFilter.orEmpty(), { playlistFilter = it },
+                                                Modifier.fillMaxWidth().padding(horizontal = 16.dp).focusRequester(requester),
+                                                singleLine = true, placeholder = { Text(tr("Pesquisar na playlist","Search playlist")) },
+                                                trailingIcon = { IconButton({ playlistFilter = null }) { Icon(Icons.Default.Close, tr("Fechar","Close")) } })
+                                            LaunchedEffect(Unit) { requester.requestFocus() }
                                         }
                                     }
                                 }
-                                if ((screen.parent?.artist == false || screen.mix != null) && screen.tracks.isNotEmpty()) item {
-                                    val id = digest(screen.mix?.let { "list:" + it.id } ?: "album:" + screen.parent?.id)
-                                    val ready = saved[id] == true
-                                    Row(Modifier.padding(horizontal = 16.dp),verticalAlignment = Alignment.CenterVertically) {
-                                        FilterChip(ready, { if (ready) model.deleteGroup(id) else model.downloadAll() },
-                                            label = { Text(if (ready) tr("Baixado · remover", "Downloaded · remove") else if (id in saved) tr("Completar download", "Finish download")
-                                                else if (screen.mix == null) tr("Baixar álbum", "Download album") else tr("Baixar playlist", "Download playlist")) },
-                                            leadingIcon = { if (ready) Icon(Icons.Default.CheckCircle,tr("Remover download", "Remove download"),tint = Color(0xFF35BF75))
-                                                else Icon(painterResource(R.drawable.ic_download),null) },
-                                            enabled = batch.isEmpty() && pending.none { it.startsWith("save:") } && (ready || !disconnected))
-                                        if (!ready && id in saved) TextButton({ model.deleteGroup(id) },enabled = batch.isEmpty()) { Text(tr("Remover", "Remove")) }
-                                    }
+                                if (screen.parent?.artist == false && screen.tracks.isNotEmpty()) item {
+                                    Box(Modifier.padding(horizontal = 16.dp)) { downloadButton() }
                                 }
                                 if (collection != null) item {
                                     Column(Modifier.fillMaxWidth().padding(16.dp),horizontalAlignment = Alignment.CenterHorizontally) {
@@ -292,11 +358,17 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
                                     }
                                 }
                                 if (searching && screen.tracks.isNotEmpty()) heading(tr("Disponíveis para ouvir", "Available to play"))
-                                itemsIndexed(screen.tracks, key = { i, track -> "t$i:${track.key}" }) { index, track ->
+                                val visible = visibleTracks
+                                if (visible.isEmpty() && !playlistFilter.isNullOrBlank()) item {
+                                    Text(tr("Nenhum resultado.", "No results."), Modifier.padding(16.dp))
+                                }
+                                items(visible.size, key = { "track:" + visible[it] + ":" + screen.tracks[visible[it]].key }) { position ->
+                                    val index = visible[position]
+                                    val track = screen.tracks[index]
                                     SongRow(track, player != null, current == track.key,
                                         pending.contains(track.favoriteKey), { play(index) }, { model.favorite(track) }, { chosen = track },
                                         screen.kind == "offline", "save:" + track.key in pending,
-                                        { if (screen.kind == "offline") removeCopy = track else model.offline(track,false) }) { next ->
+                                        { if (screen.kind == "offline") removeCopy = track else model.offline(track,false) }, playlist = screen.mix != null) { next ->
                                         enqueue(track,next)
                                     }
                                 }
@@ -342,31 +414,28 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
                 else remote = true
             }
             if ((remote || receive) && !disconnected) RemotePanel(session,player,route,remote,receive) { remote = false }
-            NavigationBar(containerColor = MaterialTheme.colorScheme.surface,
-                windowInsets = WindowInsets(0), modifier = Modifier.height(64.dp)) {
-                Tab.entries.forEach { tab ->
-                    NavigationBarItem(selected = tab == screen.tab, onClick = { focus.clearFocus(); model.select(tab) },
-                        icon = {
-                            when (tab) {
-                                Tab.ACTIVITY -> Icon(painterResource(R.drawable.ic_pulse), null)
-                                Tab.SEARCH -> Icon(Icons.Default.Search, null)
-                                Tab.LIBRARY -> Icon(painterResource(R.drawable.ic_library), null)
-                                Tab.DISCOVER -> Icon(painterResource(R.drawable.ic_discover), null)
-                            }
-                        }, label = { Text(tab.title, fontSize = 11.sp, maxLines = 1) },
-                        colors = NavigationBarItemDefaults.colors(indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha=.14f),
-                            selectedIconColor = MaterialTheme.colorScheme.primary,
-                            selectedTextColor = MaterialTheme.colorScheme.primary))
-                }
-            }
+            AppNavigation(screen.tab, profile, { focus.clearFocus(); model.select(it) }, { more = true })
         }
+        if (more) Actions({ more = false }) {
+            Action(R.drawable.ic_glass, tr("Buscar","Search")) { more = false; model.select(Tab.SEARCH) }
+            Action(R.drawable.ic_person_line, tr("Perfil","Profile")) { more = false; model.profile() }
+            Action(R.drawable.ic_download, "Downloads") { more = false; model.showDownloads() }
+            if (!disconnected) Action(R.drawable.ic_devices, tr("Dispositivos","Devices")) {
+                more = false; remote = true; route.openPicker?.invoke()
+            }
+            ActionDivider()
+            Action(R.drawable.ic_tune, tr("Conta","Account"), true) { more = false; accountOpen = true }
+        }
+        if (playlistMenu && screen.mix != null) PlaylistActions(screen.mix, session, !disconnected, screen.tracks.isNotEmpty(), { playlistMenu = false },
+            { next -> if (screen.tracks.isNotEmpty()) queueTracks(screen.tracks, next) },
+            { section = it; editing = true })
         removeCopy?.let { track ->
             AlertDialog(onDismissRequest = { removeCopy = null }, title = { Text(tr("Remover do aparelho?", "Remove from device?")) },
                 text = { Text(track.title + tr(" continuará no servidor.", " will stay on the server.")) },
                 confirmButton = { Button({ model.offline(track,true); removeCopy = null }) { Text(tr("Remover", "Remove")) } },
                 dismissButton = { TextButton({ removeCopy = null }) { Text(tr("Voltar", "Back")) } })
         }
-        if (editing) PlaylistEditor(session, screen.mix, screen.entries, { editing = false }) { updated, removed ->
+        if (editing) PlaylistEditor(session, screen.mix, screen.entries, section, { editing = false }) { updated, removed ->
             editing = false
             model.playlistChanged(updated, removed)
         }
@@ -420,7 +489,7 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
                     }
                 }
             },confirmButton={ TextButton({storageOpen=false}) { Text(tr("Fechar", "Close")) } })
-        if (accountOpen) Account(session, disconnected, receive, { receive = it }, compact, kbps,
+        if (accountOpen) Account(session, disconnected, receive, { receive = it }, { accountOpen = false; model.profile() }, compact, kbps,
             storage = { accountOpen = false; storageOpen = true },
             appearance = { accountOpen = false; personalize = true },
             dismiss = { accountOpen = false }, signOut = { accountOpen = false; model.signOut() })
@@ -434,16 +503,13 @@ private fun Screen.empty() = tracks.isEmpty() && lists.isEmpty() && cards.isEmpt
 
 @Composable
 private fun Filters(screen: Screen, model: LibraryModel) {
-    val choices = listOf("tracks", "albums", "artists", "offline", "lists", "favorites")
+    val choices = listOf("overview", "favorites", "artists", "tracks", "albums", "lists", "offline")
     val active = choices.indexOf(if (screen.favorites) "favorites" else screen.kind)
     val colors = MaterialTheme.colorScheme
-    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal=14.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-        listOf(tr("Faixas", "Tracks"),tr("Álbuns", "Albums"),tr("Artistas", "Artists"),"Offline","Playlists",tr("Favoritas", "Favorites")).forEachIndexed { index,label ->
-            FilterChip(index==active,{model.filter(if(index==5) "tracks" else choices[index],index==5)},
-                { Text(label) },shape=RoundedCornerShape(22.dp),border=null,
-                colors=FilterChipDefaults.filterChipColors(containerColor=colors.surfaceContainerHigh,
-                    selectedContainerColor=colors.primary,selectedLabelColor=colors.onPrimary))
-        }
+    SectionTabs(listOf(tr("Visão geral","Overview"), tr("Favoritas","Favorites"), tr("Artistas","Artists"),
+        tr("Faixas","Tracks"), tr("Álbuns","Albums"), "Playlists", "Offline"), active) { index ->
+        val kind = choices[index]
+        model.filter(if (kind == "favorites") "tracks" else kind, kind == "favorites")
     }
     HorizontalDivider(color=colors.outlineVariant.copy(.45f))
 }
@@ -495,20 +561,12 @@ private fun ItemRow(item: CardItem, open: (CardItem) -> Unit) {
 
 @Composable
 private fun SongRow(track: Track, enabled: Boolean, active: Boolean, pending: Boolean,
-    play: () -> Unit, like: () -> Unit, add: () -> Unit, saved: Boolean, saving: Boolean, offline: () -> Unit, grid: Boolean = false, enqueue: (Boolean) -> Unit) {
+    play: () -> Unit, like: () -> Unit, add: () -> Unit, saved: Boolean, saving: Boolean, offline: () -> Unit, grid: Boolean = false, playlist: Boolean = false, enqueue: (Boolean) -> Unit) {
     var menu by remember { mutableStateOf(false) }
     val options = @Composable {
         Box {
             IconButton({ menu = true }, enabled = enabled) { Icon(Icons.Default.MoreVert, tr("Opções de ${track.title}", "Options for ${track.title}")) }
-            DropdownMenu(menu, { menu = false }) {
-                DropdownMenuItem({ Text(tr("Tocar a seguir", "Play next")) }, { menu = false; enqueue(true) })
-                if (track.id > 0 && track.albumId > 0)
-                    DropdownMenuItem({ Text(tr("Adicionar à playlist", "Add to playlist")) }, { menu = false; add() })
-                if (track.job != null || (track.id > 0 && track.albumId > 0)) DropdownMenuItem({
-                    Text(if (saved) tr("Remover do aparelho", "Remove from device") else if (saving) tr("Cancelar download local", "Cancel local download") else tr("Salvar offline", "Save offline"))
-                }, { menu = false; offline() })
-                DropdownMenuItem({ Text(tr("Adicionar à fila", "Add to queue")) }, { menu = false; enqueue(false) })
-            }
+            if (menu) TrackActions(track, saved, saving, { menu = false }, enqueue, add, offline)
         }
     }
 
@@ -531,13 +589,22 @@ private fun SongRow(track: Track, enabled: Boolean, active: Boolean, pending: Bo
     Row(Modifier.fillMaxWidth().clickable(enabled = enabled, onClickLabel = tr("Reproduzir", "Play"), onClick = play)
         .padding(start = 16.dp, end = 4.dp, top = 7.dp, bottom = 7.dp), verticalAlignment = Alignment.CenterVertically) {
         Cover(track.cover, Modifier.size(50.dp))
-        Column(Modifier.weight(1f).padding(start = 12.dp)) { ItemTitle(track.title, track.artist, active) }
-        DownloadMark(track)
-        if (track.favoriteKey != null) IconButton(like, enabled = !pending) {
-            Icon(if (track.favorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                if (track.favorite) tr("Remover das favoritas", "Remove from favorites") else tr("Favoritar", "Add to favorites"),
-                tint = if (track.favorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline)
+        if (playlist) Box(Modifier.padding(start = 12.dp).size(7.dp).background(
+            if (MaterialTheme.colorScheme.isDark) Color(0xFF85CA76) else Color(0xFF327525),
+            androidx.compose.foundation.shape.CircleShape))
+        Column(Modifier.weight(1f).padding(start = if (playlist) 8.dp else 12.dp)) {
+            Text(track.title, fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+            if (track.artist.isNotEmpty()) SmallText(track.artist)
         }
+        DownloadMark(track)
         options()
+        if (track.favoriteKey != null) IconButton(like, enabled = !pending) {
+            if (track.favorite) Icon(Icons.Default.Favorite, tr("Remover das favoritas","Remove from favorites"),
+                Modifier.size(19.dp), tint = MaterialTheme.colorScheme.primary)
+            else Icon(painterResource(R.drawable.ic_heart_line), tr("Favoritar","Add to favorites"),
+                Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }

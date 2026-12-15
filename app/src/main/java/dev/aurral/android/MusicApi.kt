@@ -15,7 +15,8 @@ internal fun HttpUrl.withId(id: String): HttpUrl {
 
 data class MusicList(val id: String, val name: String, val flow: Boolean, val size: Int?,
     val synced: Boolean, val history: Boolean, val owner: Long? = null,
-    val members: Map<Long,String> = emptyMap(), val availability: Boolean = false, val revision: Long = 0)
+    val members: Map<Long,String> = emptyMap(), val availability: Boolean = false, val revision: Long = 0,
+    val ownerName: String = "", val provider: String = "")
 
 data class PlaylistEntry(val id: String, val title: String, val artist: String, val ready: Boolean)
 data class ListContents(val playable: List<Track>, val unavailable: Int, val entries: List<PlaylistEntry>)
@@ -45,7 +46,8 @@ suspend fun AurralApi.lists(session: Session): List<MusicList> {
             it.optJSONObject("importSource")?.optBoolean("syncEnabled") == true, it.optBoolean("recordHistory", true),
             it.optLong("ownerUserId").takeIf { n -> n > 0 },
             it.objects("members").associate { member -> member.optLong("id") to member.text("username") },
-            it.optBoolean("showTrackAvailability"), it.optLong("artworkRevision"))
+            it.optBoolean("showTrackAvailability"), it.optLong("artworkRevision"),
+            it.text("ownerUsername"), it.optJSONObject("importSource")?.text("provider").orEmpty())
     }
     return parse("staticPlaylists", false) + parse("flows", true)
 }
@@ -63,6 +65,8 @@ suspend fun AurralApi.contents(session: Session, list: MusicList): ListContents 
         Track(it.optLong("libraryTrackId"), it.optLong("libraryAlbumId"),
             it.text("trackName").ifBlank { it.text("title") }, it.text("artistName").ifBlank { it.text("artist") },
             it.text("albumName").ifBlank { it.text("album") }, job = id, artwork = it.text("artworkUrl"),
+            favoriteKey = it.text("favoriteId").takeIf { key -> key.startsWith("song:") && key.length > 5 },
+            favorite = it.optBoolean("userFavorite"),
             recordHistory = list.history)
     }
     return ListContents(playable, jobs.size - playable.size, jobs.map {

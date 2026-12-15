@@ -120,12 +120,8 @@ internal fun Downloads(screen: Screen, open: (Int) -> Unit, play: (List<Track>,I
                                 .background(if (grid) Color(0xA6000000) else Color.Transparent,RoundedCornerShape(12.dp)),
                                 tint = if (grid) Color.White else LocalContentColor.current)
                         }
-                        DropdownMenu(menu,{ menu = false }) {
-                            DropdownMenuItem({ Text(tr("Tocar a seguir", "Play next")) },{ menu = false; enqueue(track,true) })
-                            DropdownMenuItem({ Text(tr("Adicionar à fila", "Add to queue")) },{ menu = false; enqueue(track,false) })
-                            if (track.job == null) DropdownMenuItem({ Text(tr("Adicionar à playlist", "Add to playlist")) },{ menu = false; add(track) })
-                            DropdownMenuItem({ Text(tr("Remover do aparelho", "Remove from device")) },{ menu = false; remove(track) })
-                        }
+                        if (menu) TrackActions(track, true, false, { menu = false },
+                            { enqueue(track, it) }, { add(track) }, { remove(track) })
                     }
                 }
                 if (grid) Column(action) {

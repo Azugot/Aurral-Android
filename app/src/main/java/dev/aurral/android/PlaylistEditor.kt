@@ -24,7 +24,7 @@ import org.json.JSONObject
 private data class EditPrompt(val label: String, val run: () -> Unit)
 
 @Composable
-internal fun PlaylistEditor(session: Session, list: MusicList?, rows: List<PlaylistEntry>, close: () -> Unit,
+internal fun PlaylistEditor(session: Session, list: MusicList?, rows: List<PlaylistEntry>, section: EditSection, close: () -> Unit,
     done: (MusicList?, Boolean) -> Unit) {
     val app = LocalContext.current.applicationContext as Aurral
     val api = app.api
@@ -32,7 +32,7 @@ internal fun PlaylistEditor(session: Session, list: MusicList?, rows: List<Playl
     val base = session.url.resolve("api/playlists/static-playlists")!!
     val url = list?.let { base.withId(it.id) } ?: base
     var name by remember { mutableStateOf(list?.name.orEmpty()) }
-    var tab by remember { mutableIntStateOf(0) }
+    var tab by remember { mutableIntStateOf(if (section == EditSection.TRACKS) 0 else 2) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var prompt by remember { mutableStateOf<EditPrompt?>(null) }
@@ -121,6 +121,16 @@ internal fun PlaylistEditor(session: Session, list: MusicList?, rows: List<Playl
         if (it != null) edit("PUT", "artwork", image = it)
     }
     val dismiss = { if (!busy) close() }
+    if (section == EditSection.DELETE) {
+        AlertDialog(dismiss, title = { Text(tr("Excluir playlist?", "Delete playlist?")) },
+            text = { Text(error ?: (name + "\n" + tr("Os arquivos serão mantidos.", "Audio files will be kept."))) },
+            confirmButton = {
+                TextButton({ edit("DELETE", removed = true) }, enabled = !busy && owner) {
+                    Text(tr("Excluir playlist", "Delete playlist"), color = MaterialTheme.colorScheme.error)
+                }
+            }, dismissButton = { TextButton(dismiss) { Text(tr("Cancelar", "Cancel")) } })
+        return
+    }
     Dialog(dismiss, DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.safeDrawingPadding().imePadding().padding(horizontal = 16.dp)) {
@@ -133,7 +143,7 @@ internal fun PlaylistEditor(session: Session, list: MusicList?, rows: List<Playl
                 if (list != null) SectionTabs(listOf(tr("Faixas", "Tracks"), tr("Adicionar", "Add"), tr("Ajustes", "Settings")), tab) { tab = it }
                 if (list == null || tab == 2) Column(Modifier.verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (owner) {
+                    if (owner && section !in setOf(EditSection.SYNC, EditSection.MANAGE)) {
                         OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), singleLine = true,
                             label = { Text(tr("Nome da playlist", "Playlist name")) })
                         Button({
@@ -152,9 +162,10 @@ internal fun PlaylistEditor(session: Session, list: MusicList?, rows: List<Playl
                                     Switch(checked, { edit("PUT", key, JSONObject().put("enabled", it)) }, enabled = !busy)
                                 }
                             }
-                            setting(tr("Histórico de reprodução", "Listening history"), "record-history", list.history)
-                            setting(tr("Mostrar disponibilidade", "Show availability"), "track-availability", list.availability)
+                            if (section != EditSection.SYNC) setting(tr("Histórico de reprodução", "Listening history"), "record-history", list.history)
+                            if (section != EditSection.SYNC) setting(tr("Mostrar disponibilidade", "Show availability"), "track-availability", list.availability)
                             if (list.synced) {
+                                Text(tr("Sincronização automática", "Auto-sync"), style = MaterialTheme.typography.titleMedium)
                                 TextButton({ edit("POST", "sync", JSONObject()) }) { Text(tr("Sincronizar agora", "Sync now")) }
                                 Row {
                                     for (hours in listOf(6,12,24)) TextButton({

@@ -56,7 +56,7 @@ internal fun ThemedApp(tints: Tints, art: String, content: @Composable () -> Uni
         surfaceContainerHigh=lerp(surface,accent,.11f),surfaceContainerHighest=lerp(surface,accent,.16f),
         secondaryContainer=lerp(surface,accent,.22f),onSecondaryContainer=scheme.onSurface)
     CompositionLocalProvider(LocalTints provides tints) {
-        MaterialTheme(colorScheme=custom) {
+        MaterialTheme(colorScheme=custom, typography=appType) {
             Surface(Modifier.fillMaxSize(),content=content)
         }
     }

@@ -71,9 +71,9 @@ fun NowPlaying(player: Player, remote: () -> Unit = {}) {
     Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surface) {
         Column(Modifier.playerSwipe(up={expanded=true}).clickable(onClickLabel = tr("Expandir player", "Expand player")) { expanded = true }) {
             if (!expanded) Progress(player, state, false)
-            Row(Modifier.padding(start = 10.dp, end = 2.dp, top = 5.dp, bottom = 2.dp),
+            Row(Modifier.padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 5.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                PlayingArt(item.song().cover, Modifier.size(42.dp))
+                PlayingArt(item.song().cover, Modifier.size(46.dp))
                 androidx.compose.animation.Crossfade(title to artist,Modifier.weight(1f).padding(start=10.dp),
                     label=tr("Faixa atual", "Current track")) { (name,byline) -> Column { ItemTitle(name,byline) } }
                 DownloadMark(item.song())
@@ -162,7 +162,7 @@ private fun Queue(player: Player, state: Transport, revision: Int, modifier: Mod
             if(entry.automatic && upcoming.getOrNull(i-1)?.second?.automatic != true)
                 Text(tr("Sugestões do Aurral", "Aurral suggestions"),Modifier.padding(vertical=12.dp),fontWeight=FontWeight.Bold)
             Row(Modifier.fillMaxWidth().padding(vertical=6.dp),verticalAlignment=Alignment.CenterVertically) {
-                Cover(entry.song().cover,Modifier.size(42.dp))
+                Cover(entry.song().cover,Modifier.size(46.dp))
                 DownloadMark(entry.song())
                 Column(Modifier.weight(1f).clickable {
                     player.seekToDefaultPosition(index)

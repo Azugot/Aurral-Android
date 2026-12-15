@@ -4,6 +4,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -33,21 +34,56 @@ internal fun PlaylistRow(list: MusicList, open: () -> Unit) {
 }
 
 @Composable
-internal fun ListSummary(screen: Screen, enabled: Boolean, play: () -> Unit) {
-    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        val count = screen.tracks.size
-        screen.mix?.let { list ->
-            PlaylistImage(list, Modifier.align(Alignment.CenterHorizontally).widthIn(max=208.dp).fillMaxWidth(.52f).aspectRatio(1f)) {
+internal fun ListSummary(screen: Screen, enabled: Boolean, online: Boolean, play: (Boolean) -> Unit,
+    refresh: () -> Unit, search: () -> Unit, menu: () -> Unit, edit: () -> Unit, download: @Composable () -> Unit) {
+    val list = screen.mix ?: return
+    val count = screen.tracks.size
+    val total = maxOf(count + screen.unavailable, list.size ?: 0)
+    val source = list.provider.removePrefix("plugin:").replaceFirstChar { it.uppercase() }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 24.dp)) {
+        Box(Modifier.fillMaxWidth()) {
+            PlaylistImage(list, Modifier.align(Alignment.Center).widthIn(max = 330.dp).fillMaxWidth(.78f).aspectRatio(1f)) {
                 if (count > 0) DownloadArt(screen.tracks, Modifier.fillMaxSize())
                 else Icon(painterResource(R.drawable.ic_queue), null, Modifier.size(56.dp))
             }
+            if (online) IconButton(refresh, Modifier.align(Alignment.TopEnd)) {
+                Icon(Icons.Default.Refresh, tr("Atualizar", "Refresh"), Modifier.size(20.dp))
+            }
         }
-        Text(screen.mix?.name.orEmpty(),style=MaterialTheme.typography.headlineSmall)
-        if (count > 0) Button(play, enabled = enabled) {
-            Text(if (count == 1) tr("Tocar 1 faixa", "Play 1 track") else tr("Tocar $count faixas", "Play $count tracks"))
-        } else Text(tr("Nenhuma faixa disponível para tocar.", "No playable tracks."))
-        if (screen.unavailable > 0) Text(tr("Fora da fila por enquanto · ${screen.unavailable} indisponíveis", "Skipped for now · ${screen.unavailable} unavailable"))
-        if (screen.mix?.history == false) SmallText(tr("Histórico desativado para esta lista", "History disabled for this playlist"))
+        Spacer(Modifier.height(20.dp))
+        Text(list.name, style = headingStyle(29))
+        Spacer(Modifier.height(6.dp))
+        Text(buildList {
+            add(list.ownerName.ifBlank { screen.session?.username.orEmpty() })
+            val amount = if (total > count) "$count/$total" else "$count"
+            add(if (total == 1) tr("1 faixa", "1 track") else tr("$amount faixas", "$amount tracks"))
+            if (list.synced) add(if (source.isBlank()) tr("Sincronizada","Synced") else tr("Sincronizada com $source","Synced from $source"))
+            if (list.flow) add("Flow")
+            if (!list.history) add(tr("Histórico desativado","History off"))
+        }.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(14.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Button({ play(false) }, enabled = enabled && count > 0,
+                contentPadding = PaddingValues(horizontal = 15.dp), modifier = Modifier.height(44.dp)) {
+                Icon(Icons.Default.PlayArrow, null, Modifier.size(19.dp))
+                Spacer(Modifier.width(5.dp))
+                Text(if (list.flow && count == 1) tr("Tocar 1 faixa","Play 1 track") else tr("Tocar","Play"))
+            }
+            IconButton({ play(true) }, enabled = enabled && count > 0) {
+                Icon(painterResource(R.drawable.ic_shuffle), tr("Tocar em ordem aleatória","Shuffle play"), Modifier.size(19.dp))
+            }
+            IconButton(menu) { Icon(Icons.Default.MoreVert, tr("Opções da playlist","Playlist options"), Modifier.size(20.dp)) }
+        }
+        if (count == 0) Text(tr("Nenhuma faixa disponível para tocar.", "No playable tracks."), style = MaterialTheme.typography.bodySmall)
+        Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) { if (count > 0) download() }
+            IconButton(search, enabled = count > 0) {
+                Icon(painterResource(R.drawable.ic_glass), tr("Pesquisar na playlist","Search playlist"), Modifier.size(19.dp))
+            }
+            if (online && !list.flow) IconButton(edit) {
+                Icon(painterResource(R.drawable.ic_pencil), tr("Editar playlist","Edit playlist"), Modifier.size(18.dp))
+            }
+        }
     }
 }
 

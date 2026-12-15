@@ -16,6 +16,7 @@ import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Aurral::class, qualifiers = "w390dp-h840dp")
+@org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
 class BrowseUiTest {
     @get:Rule val ui = createComposeRule()
     private val previewRequests = AtomicInteger()
@@ -62,7 +63,14 @@ class BrowseUiTest {
                         "tracks":[{"id":8,"title":"Onda","identityKey":"abc","userFavorite":false,"available":true,
                         "files":[{"available":true,"albumId":2}]}]}"""
                     "/api/library/favorites" -> """{"changedIds":["song:abc"]}"""
-                    "/api/library/home" -> """{"rails":{"newest":[2]},"albums":[{"id":2,"title":"Maré"}]}"""
+                    "/api/people/pool-stats" -> """{"pool":{"genres":[{"key":"rock","share":0.25}],
+                        "artists":{"percentiles":[{"p":30,"listeners":20}],"buckets":[{"min":0,"max":null,"share":1}]}}}"""
+                    "/api/people/ana" -> """{"topPlays":{"artists":[{"name":"Sol","plays":4}],"albums":[],
+                        "tracks":[{"title":"${url.queryParameter("range")}","artist":"Sol","plays":4}],
+                        "stats":{"plays":4,"minutes":12,"artists":1,"uniqueTracks":2,
+                            "genres":[{"name":"Rock","key":"rock","share":0.5}],"decades":[{"decade":2010,"share":1}],
+                            "obscurity":{"medianListeners":20},"heatmap":${List(168) { if (it == 35) 4 else 0 }}}}}"""
+                    "/api/library/home" -> """{"genres":[{"name":"Jazz","tracks":4}],"trackTotal":4,"rails":{"newest":[2]},"albums":[{"id":2,"title":"Maré"}]}"""
                     "/api/discover" -> """{"recommendations":[{"name":"Grupo Verde"}]}"""
                     "/api/search/library" -> """{"tracks":[],"albums":[],"artists":[]}"""
                     "/api/search/unified" -> """{"albums":[{"id":"mbid","title":"Jardim","artistName":"Grupo Verde","artistMbid":"a"}]}"""
@@ -83,7 +91,44 @@ class BrowseUiTest {
             val screen = model.screen.collectAsState().value
             MaterialTheme { if (screen.session != null) Library(screen, model, player) }
         }
+        waitText("Jazz")
+        ui.onNodeWithText("Faixas").performScrollTo().performClick()
         waitText("Onda")
+    }
+
+    @Test fun overviewOpensGenreAndProfileRanges() {
+        ui.onNodeWithText("Visão geral").performScrollTo().performClick()
+        waitText("Jazz")
+        ui.onNodeWithText("Jazz").performClick()
+        waitText("Maré")
+        ui.onNodeWithText("Mais").performClick()
+        waitText("Perfil")
+        ui.onNodeWithText("Perfil").performClick()
+        waitText("30d")
+        ui.onNodeWithText("6 meses").performScrollTo().performClick()
+        waitText("6m")
+        ui.onNodeWithText("Sempre").performScrollTo().performClick()
+        waitText("all")
+        waitText("Afinidade")
+        ui.onNodeWithText("Pico em 2010").performScrollTo().assertIsDisplayed()
+        ui.onNodeWithText("Ter · 11h").performScrollTo().assertIsDisplayed()
+        ui.onNodeWithText("Mediana de ouvintes · 20").assertExists()
+        ui.onNodeWithContentDescription("Voltar").performClick()
+        waitText("Maré")
+    }
+
+    @Test fun queueFromPlaylistSheetAndSearchWithinIt() {
+        ui.onNodeWithText("Playlists").performScrollTo().performClick()
+        waitText("Azul")
+        ui.onNodeWithText("Azul").performClick()
+        waitText("Rain")
+        ui.onNodeWithContentDescription("Opções da playlist").performClick()
+        waitText("Adicionar à fila")
+        ui.onNodeWithText("Adicionar à fila").performClick()
+        ui.runOnIdle { assertEquals(1, player.mediaItemCount) }
+        ui.onNodeWithContentDescription("Pesquisar na playlist").performClick()
+        ui.onNode(hasSetTextAction()).performTextInput("missing")
+        waitText("Nenhum resultado.")
     }
 
     private fun waitText(text: String) {
@@ -96,7 +141,7 @@ class BrowseUiTest {
     }
 
     @Test fun opensArtistAndAlbumAndReturns() {
-        ui.onNodeWithText("Artistas").performClick()
+        ui.onNodeWithText("Artistas").performScrollTo().performClick()
         waitText("Banda Azul")
         ui.onNodeWithText("Banda Azul").performClick()
         waitText("Maré")
@@ -481,8 +526,8 @@ class BrowseUiTest {
         ui.onNodeWithText("Playlists").performScrollTo().performClick()
         waitText("Azul")
         ui.onNodeWithText("Azul").performClick()
-        waitText("Editar playlist")
-        ui.onNodeWithText("Editar playlist").performScrollTo().assertIsDisplayed().performClick()
+        waitText("Rain")
+        ui.onNodeWithContentDescription("Editar playlist").performScrollTo().assertIsDisplayed().performClick()
         waitText("Sun")
         ui.onAllNodes(isToggleable())[0].performClick()
         ui.onNodeWithText("Remover").performClick()
@@ -588,7 +633,7 @@ class BrowseUiTest {
         ui.onNodeWithContentDescription("Opções de Onda").assertExists()
         ui.onNodeWithContentDescription("Pesquisar biblioteca").performClick()
         ui.onNodeWithText("Filtrar biblioteca").assertExists()
-        ui.onNodeWithText("Álbuns").performClick()
+        ui.onNodeWithText("Álbuns").performScrollTo().performClick()
         waitText("Maré")
         ui.onNodeWithContentDescription("Exibir lista").performClick()
         ui.onNodeWithText("Maré").assertExists()
