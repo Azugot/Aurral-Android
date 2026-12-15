@@ -59,7 +59,7 @@ internal fun allowedArtwork(base: HttpUrl, target: HttpUrl): Boolean {
     val path = target.encodedPath
     if (!path.startsWith(base.encodedPath)) return false
     val local = path.removePrefix(base.encodedPath)
-    return local == "api/hub-link/friends/art" || playlistCover.matches(local) || artistPhoto.matches(local) || libraryCover.matches(local) || catalogCover.matches(local) ||
+    return Regex("api/discover/playlists/[^/]+/[^/]+/cover").matches(local) || local == "api/hub-link/friends/art" || playlistCover.matches(local) || artistPhoto.matches(local) || libraryCover.matches(local) || catalogCover.matches(local) ||
         local.startsWith("api/image-proxy/") || local == "api/image-proxy"
 }
 

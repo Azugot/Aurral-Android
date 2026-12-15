@@ -24,7 +24,7 @@ private fun LazyListScope.albumRail(title: String, cards: List<CardItem>, model:
         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             items(cards, key = { it.id }) { album ->
                 Column(Modifier.width(158.dp).clickable { model.open(album) }) {
-                    Cover(album.image(360), Modifier.size(158.dp), album.artist || title == tr("Adicionados recentemente", "Recently added"))
+                    CollectionArt(Modifier.size(158.dp),album=album,open={model.open(album)}) { Cover(album.image(360), it, album.artist || title == tr("Adicionados recentemente", "Recently added")) }
                     Spacer(Modifier.height(8.dp))
                     ItemTitle(album.title, album.subtitle)
                 }
@@ -50,10 +50,22 @@ private fun LazyListScope.artists(title: String, items: List<Suggestion>, model:
     }
 }
 
-internal fun LazyListScope.discoveryRows(screen: Screen, model: LibraryModel, mode: Int) {
+internal fun LazyListScope.discoveryRows(screen: Screen, model: LibraryModel, mode: Int, layout:List<String>, all:()->Unit) {
     item {
         Text(tr("Descobrir", "Discover"), Modifier.padding(start = 16.dp, top = 18.dp, bottom = 6.dp),
             style = headingStyle(28))
+    }
+    if (mode == 0 || mode == 4) {
+        val grid = mode == 4
+        for (key in if(grid) listOf("made","editorial") else layout) when(key) {
+            "made" -> mixes(tr("Feito para você","Made for you"),screen.made,model,grid,all)
+            "editorial" -> mixes("Playlists",screen.editorial,model,grid,all)
+            "artists" -> artists(tr("Artistas para descobrir","Artists to discover"),screen.picks,model)
+            else -> screen.shelves.find { it.key==key }?.let { albumRail(it.title,it.albums,model) }
+        }
+        if (grid && screen.made.isEmpty() && screen.editorial.isEmpty() && !screen.busy)
+            item { Text(tr("Nenhuma playlist disponível.","No playlists available."),Modifier.padding(16.dp)) }
+        return
     }
     val rails = when (mode) {
         1 -> emptyList()

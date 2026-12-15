@@ -53,6 +53,7 @@ internal val night = darkColorScheme(
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (android.os.Build.VERSION.SDK_INT < 29 && checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) != android.content.pm.PackageManager.PERMISSION_GRANTED) requestPermissions(arrayOf(android.Manifest.permission.WRITE_EXTERNAL_STORAGE), 81)
         val prefs = getSharedPreferences("appearance", MODE_PRIVATE)
         enableEdgeToEdge(
             statusBarStyle = androidx.activity.SystemBarStyle.dark(0),
@@ -112,6 +113,14 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun Login(screen: Screen, model: LibraryModel) {
+    val migrating by model.progress.collectAsStateWithLifecycle()
+    if (migrating.isNotEmpty()) {
+        Column(horizontalAlignment=Alignment.CenterHorizontally) {
+            CircularProgressIndicator()
+            Text(migrating,Modifier.padding(16.dp))
+        }
+        return
+    }
     val server = screen.server
     var address by rememberSaveable { mutableStateOf("") }
     var manual by rememberSaveable { mutableStateOf(false) }

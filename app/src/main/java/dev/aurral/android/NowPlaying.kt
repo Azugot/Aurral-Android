@@ -73,7 +73,7 @@ fun NowPlaying(player: Player, remote: () -> Unit = {}) {
             if (!expanded) Progress(player, state, false)
             Row(Modifier.padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 5.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                PlayingArt(item.song().cover, Modifier.size(46.dp))
+                PlayingArt(item.song().cover, Modifier.size(46.dp),item.song().artwork)
                 androidx.compose.animation.Crossfade(title to artist,Modifier.weight(1f).padding(start=10.dp),
                     label=tr("Faixa atual", "Current track")) { (name,byline) -> Column { ItemTitle(name,byline) } }
                 DownloadMark(item.song())
@@ -107,7 +107,7 @@ fun NowPlaying(player: Player, remote: () -> Unit = {}) {
                     "toggle_shuffle" -> player.shuffleModeEnabled = !state.shuffle
                     "toggle_repeat" -> player.repeatMode = nextRepeat(state.repeat)
                 }
-            },{engine?.start()},status) { modifier -> Queue(player,state,timeline,modifier) }
+            },{engine?.start()},status,buffering=state.buffering) { modifier -> Queue(player,state,timeline,modifier) }
     }
 }
 
@@ -128,7 +128,7 @@ private fun PlayButton(player: Player, state: Transport, large: Boolean) {
     }
     val icon: @Composable () -> Unit = {
         val size = Modifier.size(if (large) 32.dp else 24.dp)
-        PlaybackIcon(state.playing,size)
+        PlaybackIcon(state.playing,size,buffering=state.buffering)
     }
     if (large) FilledIconButton(toggle, Modifier.size(64.dp), content = icon)
     else IconButton(toggle, content = icon)

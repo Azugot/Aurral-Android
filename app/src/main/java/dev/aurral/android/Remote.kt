@@ -271,13 +271,15 @@ internal fun RemotePanel(session: Session, player: Player?, route: RemoteRoute, 
     if (minimized && selected != null && now != null && error.isBlank()) {
         Row(Modifier.fillMaxWidth().playerSwipe(up={minimized=false}).clickable { minimized = false }.padding(start = 12.dp),
             verticalAlignment = Alignment.CenterVertically) {
+            val track = remember(now) { runCatching { now.remoteTrack() }.getOrNull() }
+            PlayingArt(track?.cover.orEmpty().ifBlank { now.text("artwork") }, Modifier.size(46.dp),now.text("artwork"))
             IconButton({ minimized = false; picker = true }) { Icon(painterResource(R.drawable.ic_devices),tr("Dispositivos", "Devices"),tint = androidx.compose.ui.graphics.Color(0xFF83C85E)) }
             Column(Modifier.weight(1f).padding(start = 12.dp)) {
                 ItemTitle(now.text("title"),selected.text("name") + " · " + now.text("artist"))
             }
             remember(now) { runCatching { now.remoteTrack() }.getOrNull() }?.let { DownloadMark(it) }
             IconButton({ command("toggle_play_pause") },enabled = pending.isEmpty()) {
-                PlaybackIcon(active.optBoolean("isPlaying"),Modifier.size(24.dp),true)
+                PlaybackIcon(active.optBoolean("isPlaying"),Modifier.size(24.dp),true,active.optBoolean("isBuffering") || active.optBoolean("isStarting"))
             }
             IconButton({ command("next") },enabled = pending.isEmpty()) { Icon(painterResource(R.drawable.ic_next),tr("Próxima no dispositivo", "Next on device")) }
         }

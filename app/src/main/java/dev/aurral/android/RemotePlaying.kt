@@ -54,7 +54,7 @@ internal fun RemotePlaying(data: JSONObject, name: String, anchor: Long, enabled
             val payload=JSONObject().put("type","start_radio").put("seed",song.seed()).put("label",(tr("Rádio · ", "Radio · ")+song.title).take(200))
             if (song.id>0 && song.albumId>0 || song.job!=null) payload.put("first",song.remoteRow(session))
             send(payload)
-        },volume = {
+        },buffering=data.optBoolean("isBuffering") || data.optBoolean("isStarting"),volume = {
             if(data.optBoolean("canSetVolume")) Row(verticalAlignment=Alignment.CenterVertically) {
                 var volume by remember { mutableStateOf<Float?>(null) }
                 val muted = data.optBoolean("muted")

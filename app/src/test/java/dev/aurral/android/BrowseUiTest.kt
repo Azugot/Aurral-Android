@@ -214,12 +214,13 @@ class BrowseUiTest {
         } finally { file.delete() }
     }
 
-    @Test fun browsesFlowsAndShowsOnlyReadySongs() {
+    @Test fun browsesFlowsAndDisablesPendingSongs() {
         ui.onNodeWithText("Playlists").performScrollTo().performClick()
         waitText("Meu Flow")
         ui.onNodeWithText("Meu Flow").performClick()
         waitText("Chuva")
-        ui.onNodeWithText("Brisa").assertDoesNotExist()
+        ui.onNodeWithText("Brisa").performScrollTo().assertExists().assertHasNoClickAction()
+        ui.onNodeWithText("Tocar 1 faixa").performScrollTo()
         ui.onNodeWithText("Tocar 1 faixa").assertIsDisplayed()
         ui.onNodeWithContentDescription("Voltar").performClick()
         waitText("Azul")
@@ -299,7 +300,7 @@ class BrowseUiTest {
         ui.onNodeWithText("Salvar offline").performClick()
         waitText("Disponível offline · Onda")
         ui.onNodeWithContentDescription("Disponível neste aparelho").assertIsDisplayed()
-        ui.onNodeWithText("Offline").performScrollTo().performClick()
+        ui.onNodeWithText("Offline").assertIsDisplayed().performClick()
         waitText("Onda")
         ui.onNodeWithContentDescription("Opções de Onda").performClick()
         ui.onNodeWithText("Remover do aparelho").performClick()
@@ -354,7 +355,7 @@ class BrowseUiTest {
         ui.onNodeWithText("Baixar playlist").performClick()
         waitText("Meu Flow · 1 indisponíveis. Tente baixar novamente.")
         ui.onNodeWithContentDescription("Voltar").performClick()
-        ui.onNodeWithText("Offline").performScrollTo().performClick()
+        ui.onNodeWithText("Offline").assertIsDisplayed().performClick()
         waitText("Todas")
         ui.onNodeWithText("Meu Flow").performClick()
         waitText("Chuva")
@@ -566,7 +567,7 @@ class BrowseUiTest {
         ui.onNodeWithText("Salvar offline").performClick()
         waitText("Disponível offline · Onda")
         ui.onNodeWithContentDescription("Disponível neste aparelho").assertIsDisplayed()
-        ui.onNodeWithText("Offline").performScrollTo().performClick()
+        ui.onNodeWithText("Offline").assertIsDisplayed().performClick()
         waitText("Downloads")
         ui.onNodeWithContentDescription("Exibir lista").performClick()
         ui.onNodeWithText("Playlists").performClick()

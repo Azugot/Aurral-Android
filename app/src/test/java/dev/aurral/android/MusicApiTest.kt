@@ -19,6 +19,21 @@ class MusicApiTest {
     private fun reply(body: String) = server.enqueue(MockResponse().setBody(body))
     @After fun stop() = server.shutdown()
 
+    @Test fun discoverMixKeepsUnownedRowsOutOfQueue() = runBlocking {
+        reply("""{"mixes":[{"provider":"mix","id":"daily:1","name":"Daily Mix","trackCount":2,
+            "artworkUrl":"/api/discover/playlists/mix/daily:1/cover"}]}""")
+        val mix = api.browseLists(session,true).single()
+        assertEquals("/music/api/discover/playlists/made-for-you",server.takeRequest().path)
+        assertNotNull(artworkUrl(session.url,mix.art))
+        reply("""{"tracks":[{"trackName":"Rain","owned":null},
+            {"trackName":"Sun","owned":{"libraryTrackId":8,"libraryAlbumId":2}}]}""")
+        val data = api.contents(session,mix)
+        assertEquals("/music/api/discover/playlists/mix/daily:1",server.takeRequest().path)
+        assertEquals(listOf(false,true),data.entries.map { it.ready })
+        assertEquals("Sun",data.playable.single().title)
+        assertEquals(1,data.unavailable)
+    }
+
     @Test fun playlistJobsKeepOrderDuplicatesAndHistoryPolicy() = runBlocking {
         reply("""{"staticPlaylists":[{"name":"Mix","id":"m","importSource":{"syncEnabled":true}}],
             "flows":[{"id":"f","name":"Noite","recordHistory":false}]}""")

@@ -27,7 +27,11 @@ internal fun DownloadMark(song: Track) {
 }
 
 @Composable
-internal fun PlaybackIcon(playing: Boolean, modifier: Modifier, remote: Boolean = false) {
+internal fun PlaybackIcon(playing: Boolean, modifier: Modifier, remote: Boolean = false, buffering: Boolean = false) {
+    if (buffering) {
+        androidx.compose.material3.CircularProgressIndicator(modifier, color=androidx.compose.material3.LocalContentColor.current, strokeWidth=2.dp)
+        return
+    }
     AnimatedContent(playing,transitionSpec = {
         (fadeIn(tween(145)) + scaleIn(tween(185),.55f)) togetherWith
             (fadeOut(tween(105)) + scaleOut(tween(120),.65f))

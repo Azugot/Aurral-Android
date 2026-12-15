@@ -80,7 +80,7 @@ internal fun ListSummary(screen: Screen, enabled: Boolean, online: Boolean, play
             IconButton(search, enabled = count > 0) {
                 Icon(painterResource(R.drawable.ic_glass), tr("Pesquisar na playlist","Search playlist"), Modifier.size(19.dp))
             }
-            if (online && !list.flow) IconButton(edit) {
+            if (online && !list.flow && list.browse.isEmpty()) IconButton(edit) {
                 Icon(painterResource(R.drawable.ic_pencil), tr("Editar playlist","Edit playlist"), Modifier.size(18.dp))
             }
         }

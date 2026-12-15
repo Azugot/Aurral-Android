@@ -57,13 +57,15 @@ internal fun DownloadArt(songs: List<Track>, modifier: Modifier) {
 }
 
 @Composable
-internal fun Downloads(screen: Screen, open: (Int) -> Unit, play: (List<Track>,Int) -> Unit,
+@OptIn(ExperimentalFoundationApi::class)
+internal fun Downloads(screen: Screen, model:LibraryModel, open: (Int) -> Unit, play: (List<Track>,Int) -> Unit,
     remove: (Track) -> Unit, enqueue: (Track,Boolean) -> Unit, add: (Track) -> Unit) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("appearance",0) }
     var grid by remember { mutableStateOf(prefs.getBoolean("grid",true)) }
     var alphabetical by remember { mutableStateOf(prefs.getBoolean("alphabetical",false)) }
     var filter by rememberSaveable { mutableIntStateOf(0) }
+    val saved by model.saved.collectAsState()
     val tiles = remember(screen,filter,alphabetical,english) { screen.tiles(filter,alphabetical) }
     val songs = remember(tiles) { tiles.filter { it.group < 0 }.map { it.songs.first() } }
     val dark = MaterialTheme.colorScheme.isDark
@@ -72,6 +74,10 @@ internal fun Downloads(screen: Screen, open: (Int) -> Unit, play: (List<Track>,I
     LaunchedEffect(filter,screen.query,alphabetical) { scroll.scrollToItem(0) }
     Column {
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp),horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(!screen.includeEmpty, {
+                if(model.disconnected.value) model.toggleCached()
+                else model.filter(listOf("overview","lists","albums","tracks")[filter],false)
+            },{ Text("Downloads") },leadingIcon={Icon(if(screen.includeEmpty) Icons.Default.Add else Icons.Default.Close,null,Modifier.size(16.dp))},shape=RoundedCornerShape(24.dp))
             listOf(tr("Todas", "All"),"Playlists",tr("Álbuns", "Albums"),tr("Faixas", "Tracks")).forEachIndexed { index,text ->
                 FilterChip(filter == index,{ filter = index },{ Text(text) },shape = RoundedCornerShape(24.dp),
                     colors = FilterChipDefaults.filterChipColors(selectedContainerColor = green,
@@ -98,16 +104,16 @@ internal fun Downloads(screen: Screen, open: (Int) -> Unit, play: (List<Track>,I
             contentPadding = PaddingValues(start = 14.dp,end = 14.dp,bottom = 20.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),verticalArrangement = Arrangement.spacedBy(16.dp)) {
             items(tiles,key = { it.id }) { tile ->
-                val track = tile.songs.first()
+                val track = tile.songs.firstOrNull() ?: Track(0,0,tile.title,"")
                 var menu by remember { mutableStateOf(false) }
-                val action = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable {
+                val action = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).combinedClickable(onLongClick={menu=true}) {
                     if (tile.group >= 0) open(tile.group) else play(songs,songs.indexOf(track))
                 }
                 val label = @Composable {
                     Text(tile.title,maxLines = if (grid) 2 else 1,overflow = TextOverflow.Ellipsis,
                         fontWeight = FontWeight.SemiBold,fontSize = if (grid) 14.sp else 16.sp,lineHeight = 18.sp)
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(painterResource(R.drawable.ic_download),null,Modifier.size(14.dp),tint = green)
+                        if (tile.songs.isNotEmpty()) Icon(painterResource(R.drawable.ic_download),null,Modifier.size(14.dp),tint = green)
                         val sub = if (tile.kind == "Playlist") tile.songs.size.toString() + if (tile.songs.size == 1) tr(" faixa", " track") else tr(" faixas", " tracks") else track.artist
                         Text(tile.kind+" · "+sub,Modifier.padding(start = 4.dp),maxLines = 1,
                             overflow = TextOverflow.Ellipsis,fontSize = 12.sp,color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -120,21 +126,28 @@ internal fun Downloads(screen: Screen, open: (Int) -> Unit, play: (List<Track>,I
                                 .background(if (grid) Color(0xA6000000) else Color.Transparent,RoundedCornerShape(12.dp)),
                                 tint = if (grid) Color.White else LocalContentColor.current)
                         }
-                        if (menu) TrackActions(track, true, false, { menu = false },
+                        if (menu && tile.group>=0) {
+                            val queue=LocalQueue.current
+                            Actions({menu=false}) {
+                                if(tile.songs.isNotEmpty()) QueueActions { queue(tile.songs,it);menu=false }
+                                Action(R.drawable.ic_info_line,tr("Abrir","Open")) { menu=false;open(tile.group) }
+                                if(tile.id in saved) Action(R.drawable.ic_bin,tr("Remover download","Remove download"),danger=true) { menu=false;model.deleteGroup(tile.id) }
+                            }
+                        } else if (menu) TrackActions(track, true, false, { menu = false },
                             { enqueue(track, it) }, { add(track) }, { remove(track) })
                     }
                 }
                 if (grid) Column(action) {
                     Box(contentAlignment = Alignment.TopEnd) {
                         DownloadArt(tile.songs,Modifier.fillMaxWidth().aspectRatio(1f))
-                        if (tile.group < 0) options()
+                        options()
                     }
                     Spacer(Modifier.height(8.dp))
                     label()
                 } else Row(action,verticalAlignment = Alignment.CenterVertically) {
                     DownloadArt(tile.songs,Modifier.size(62.dp))
                     Column(Modifier.weight(1f).padding(start = 12.dp)) { label() }
-                    if (tile.group < 0) options()
+                    options()
                 }
             }
         }

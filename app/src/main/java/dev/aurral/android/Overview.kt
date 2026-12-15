@@ -105,7 +105,7 @@ internal fun LibraryOverview(screen: Screen, model: LibraryModel, enabled: Boole
                 LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     items(rail.albums, key = { it.id }) { album ->
                         Column(Modifier.width(166.dp).clickable { model.open(album) }) {
-                            Cover(album.image(380), Modifier.size(166.dp))
+                            CollectionArt(Modifier.size(166.dp),album=album,open={model.open(album)}) { Cover(album.image(380),it) }
                             Spacer(Modifier.height(8.dp))
                             ItemTitle(album.title, album.subtitle)
                         }

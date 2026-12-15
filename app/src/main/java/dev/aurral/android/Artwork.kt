@@ -134,6 +134,7 @@ internal fun coverColors(path: String): Pair<androidx.compose.ui.graphics.Color,
 @Composable
 internal fun PlaylistImage(list: MusicList, modifier: Modifier, fallback: @Composable () -> Unit) {
     val art = LocalArt.current
+    if (list.browse.isNotEmpty()) { Cover(list.art,modifier); return }
     val path = "api/playlists/artwork/" + list.id + "?w=512&v=" + list.revision
     val source = artworkUrl(art.session.url, path)
     var loaded by remember(source) { mutableStateOf(false) }

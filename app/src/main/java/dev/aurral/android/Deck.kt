@@ -25,7 +25,7 @@ import androidx.compose.ui.window.*
 internal fun Deck(song: Track, playing: Boolean, position: Long, duration: Long, seekable: Boolean,
     shuffle: Boolean, repeat: Int, enabled: Boolean, device: String?, auto: Boolean, autoChange: (Boolean)->Unit,
     close: ()->Unit, devices: ()->Unit, seek: (Long)->Unit, action: (String)->Unit, radio: ()->Unit,
-    status: String = "", volume: @Composable ()->Unit = {}, queue: @Composable (Modifier)->Unit) {
+    status: String = "", buffering: Boolean = false, volume: @Composable ()->Unit = {}, queue: @Composable (Modifier)->Unit) {
     val prefs = LocalContext.current.getSharedPreferences("appearance",0)
     var full by rememberSaveable { mutableStateOf(false) }
     var minimal by remember { mutableStateOf(prefs.getBoolean("minimal",false)) }
@@ -33,6 +33,7 @@ internal fun Deck(song: Track, playing: Boolean, position: Long, duration: Long,
     var options by remember { mutableStateOf(false) }
     var showQueue by rememberSaveable { mutableStateOf(false) }
     var flipped by rememberSaveable(song.key) { mutableStateOf(false) }
+    var lyricsOnly by rememberSaveable { mutableStateOf(false) }
     var retry by remember(song.key) { mutableIntStateOf(0) }
     val lines = verses(song,duration,retry)
     val index = lines?.lineAt(position) ?: -1
@@ -50,6 +51,23 @@ internal fun Deck(song: Track, playing: Boolean, position: Long, duration: Long,
         }
     }
     Dialog(::back, DialogProperties(usePlatformDefaultWidth=false,decorFitsSystemWindows=false)) {
+        if (lyricsOnly) {
+            Dialog({ lyricsOnly=false },DialogProperties(usePlatformDefaultWidth=false,decorFitsSystemWindows=false)) {
+                Immersive()
+                Surface(Modifier.fillMaxSize(),color=Color.Black,contentColor=Color.White) {
+                    Column(Modifier.safeDrawingPadding().padding(horizontal=20.dp)) {
+                        Row(verticalAlignment=Alignment.CenterVertically) {
+                            Text(song.title,Modifier.weight(1f),maxLines=1,overflow=TextOverflow.Ellipsis)
+                            IconButton({lyricsOnly=false}) { Icon(Icons.Default.Close,tr("Fechar","Close")) }
+                        }
+                        Box(Modifier.weight(1f)) { LiveLyrics(lines,index,false,seekable,{retry++},seek) }
+                        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.Center) {
+                            IconButton({action("toggle_play_pause")},enabled=enabled) { PlaybackIcon(playing,Modifier.size(30.dp),buffering=buffering) }
+                        }
+                    }
+                }
+            }
+        }
         if (full) Immersive()
         AnimatedContent(full to showQueue,modifier=panel.fillMaxSize(),transitionSpec={
             when {
@@ -98,7 +116,7 @@ internal fun Deck(song: Track, playing: Boolean, position: Long, duration: Long,
                             IconButton({action("previous")},enabled=enabled) { Icon(painterResource(R.drawable.ic_previous),tr("Anterior", "Previous"),Modifier.size(29.dp)) }
                             FilledIconButton({action("toggle_play_pause")},Modifier.size(if(compact) 48.dp else 62.dp),enabled=enabled,
                                 colors=if (immersive) IconButtonDefaults.filledIconButtonColors(containerColor=Color.White.copy(.24f), contentColor=Color.White) else IconButtonDefaults.filledIconButtonColors()) {
-                                PlaybackIcon(playing,Modifier.size(31.dp))
+                                PlaybackIcon(playing,Modifier.size(31.dp),buffering=buffering)
                             }
                             IconButton({action("next")},enabled=enabled) { Icon(painterResource(R.drawable.ic_next),tr("Próxima", "Next"),Modifier.size(29.dp)) }
                             if (!compact) IconButton({action("toggle_repeat")},enabled=enabled) {
@@ -159,9 +177,9 @@ internal fun Deck(song: Track, playing: Boolean, position: Long, duration: Long,
                                         }
                                     }
                                 }
-                                Text(current.ifBlank { if (lines.isNullOrEmpty()) "" else if (flipped) "Toque para ver a capa" else "Toque na capa para ver a letra" },
+                                if (!flipped) Text(current.ifBlank { if (lines.isNullOrEmpty()) "" else tr("Toque na capa para ver a letra","Tap the cover for lyrics") },
                                     Modifier.fillMaxWidth().clickable { flipped=!flipped }.padding(vertical=9.dp),
-                                    textAlign=TextAlign.Center,maxLines=2,overflow=TextOverflow.Ellipsis,fontSize=14.sp,fontWeight=FontWeight.SemiBold)
+                                    textAlign=TextAlign.Center,minLines=2,maxLines=2,overflow=TextOverflow.Ellipsis,fontSize=14.sp,fontWeight=FontWeight.SemiBold)
                                 title()
                                 progress()
                                 controls()
@@ -170,6 +188,7 @@ internal fun Deck(song: Track, playing: Boolean, position: Long, duration: Long,
                                     TextButton({ radio(); showQueue=true },enabled=enabled) {
                                         Icon(painterResource(R.drawable.ic_radio),null); Text(tr(" Rádio", " Radio"))
                                     }
+                                    IconButton({ lyricsOnly=true }) { Icon(painterResource(R.drawable.ic_notes),tr("Letra em tela cheia","Full-screen lyrics")) }
                                     IconButton(devices) { Icon(painterResource(R.drawable.ic_devices),tr("Dispositivos", "Devices"),tint=accent) }
                                     TextButton({showQueue=true}) { Text(tr("Fila", "Queue")) }
                                 }

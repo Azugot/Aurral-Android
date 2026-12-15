@@ -103,7 +103,7 @@ internal fun Account(session: Session, disconnected: Boolean, receive: Boolean, 
             }
         }
         if (confirm) AlertDialog({ confirm = false }, title = { Text(tr("Sair da conta?","Sign out?")) },
-            text = { Text(tr("Sair da conta remove as músicas offline deste aparelho.", "Signing out removes offline music from this device.")) },
+            text = { Text(tr("Os arquivos compartilhados permanecerão no aparelho.", "Shared files will remain on this device.")) },
             confirmButton = { TextButton(signOut) { Text(tr("Sair da conta","Sign out"), color = colors.error) } },
             dismissButton = { TextButton({ confirm = false }) { Text(tr("Cancelar","Cancel")) } })
     }

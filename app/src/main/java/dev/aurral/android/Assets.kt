@@ -55,7 +55,7 @@ internal class Assets(private val app: Aurral, val session: Session) {
             request.header("Authorization") != session.token?.let { "Bearer $it" }) return chain.proceed(request)
         val image = allowedArtwork(session.url,url)
         if (!image && path !in setOf("library","library/home","discover","lyrics","search/library","search/unified","playlists/status") &&
-            !path.startsWith("playlists/jobs/")) return chain.proceed(request)
+            !path.startsWith("discover/playlists") && !path.startsWith("playlists/jobs/")) return chain.proceed(request)
         val key = if (image) url.newBuilder().removeAllQueryParameters("w").build().toString()
             else if (path == "lyrics") url.newBuilder().removeAllQueryParameters("durationMs").build().toString()
             else url.toString()

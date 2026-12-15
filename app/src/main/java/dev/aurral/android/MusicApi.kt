@@ -16,7 +16,7 @@ internal fun HttpUrl.withId(id: String): HttpUrl {
 data class MusicList(val id: String, val name: String, val flow: Boolean, val size: Int?,
     val synced: Boolean, val history: Boolean, val owner: Long? = null,
     val members: Map<Long,String> = emptyMap(), val availability: Boolean = false, val revision: Long = 0,
-    val ownerName: String = "", val provider: String = "")
+    val ownerName: String = "", val provider: String = "", val browse: String = "", val art: String = "")
 
 data class PlaylistEntry(val id: String, val title: String, val artist: String, val ready: Boolean)
 data class ListContents(val playable: List<Track>, val unavailable: Int, val entries: List<PlaylistEntry>)
@@ -58,6 +58,22 @@ internal suspend fun AurralApi.playlistJobs(session: Session, list: MusicList): 
 }
 
 suspend fun AurralApi.contents(session: Session, list: MusicList): ListContents {
+    if (list.browse.isNotBlank()) {
+        val url = session.url.resolve("api/discover/playlists/")!!.withId(list.browse).withId(list.id.substringAfter(':'))
+        val rows = request(url,session.token,routeIp=session.routeIp).objects("tracks")
+        val playable = mutableListOf<Track>()
+        val entries = rows.mapIndexed { index, row ->
+            val owned = row.optJSONObject("owned")
+            val id = owned?.optLong("libraryTrackId") ?: 0L
+            val album = owned?.optLong("libraryAlbumId") ?: 0L
+            val title = row.text("trackName").ifBlank { row.text("title") }
+            val artist = row.text("artistName").ifBlank { row.text("artist") }
+            val ready = id > 0 && album > 0
+            if (ready) playable += Track(id,album,title,artist,row.text("albumName"),artwork=row.text("artworkUrl"))
+            PlaylistEntry(index.toString(),title,artist,ready)
+        }
+        return ListContents(playable,rows.size-playable.size,entries)
+    }
     val jobs = playlistJobs(session, list)
     val playable = jobs.mapNotNull {
         val id = it.text("id")
@@ -71,7 +87,7 @@ suspend fun AurralApi.contents(session: Session, list: MusicList): ListContents 
     }
     return ListContents(playable, jobs.size - playable.size, jobs.map {
         PlaylistEntry(it.text("id"), it.text("trackName").ifBlank { it.text("title") },
-            it.text("artistName").ifBlank { it.text("artist") }, it.text("status") == "done")
+            it.text("artistName").ifBlank { it.text("artist") }, it.text("status") == "done" && it.text("id").isNotBlank())
     })
 }
 

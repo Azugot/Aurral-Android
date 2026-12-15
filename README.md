@@ -16,17 +16,17 @@ This independent project is in development. It targets **Android 8.0 or later** 
 4. Sign in with your server credentials or enter a one-time, 10-character pairing code from a signed-in Aurral session. Available methods depend on your server.
 5. Open **Library**, choose a track, and start listening. Tap the mini player to open Now Playing.
 
-**Updating an installation** — The automated builds use debug signing. Android requires the same signing certificate for an in-place update. If Android reports a package conflict, check the build source before uninstalling. Uninstalling or signing out removes offline music from the phone.
+**Updating an installation** — The automated builds use debug signing. Android requires the same signing certificate for an in-place update. If Android reports a package conflict, check the build source before uninstalling. Signing out clears Aurral’s private download index. Shared files stay in the selected download folder. Keep the app installed to migrate older private downloads.
 
 ## Listening and managing music
 
 | Area | What you can do |
 | --- | --- |
-| Discover and Search | Browse recommendations, recent additions and most-played albums. Search the library and catalog, then request missing albums. |
+| Discover and Search | Browse Made for You mixes and editorial playlists. Tap the sliders in Discover to reorder or hide sections on this device. Search the library and catalog, then request missing albums. |
 | Library | Start in Overview for genre shortcuts, album shelves and library playback. Switch between list and grid views, sort collections, favorite tracks and browse downloaded items. |
 | More → Profile | Compare your top artists, albums, tracks and listening patterns over 30 days, six months or all time. Charts depend on the data available from your server. |
 | Playlists | Create a playlist, add tracks from a song menu, or tap the pencil to search, reorder, remove or move selections. Open the playlist menu to queue or share a link that requires access to your server. Owners can rename lists, manage collaborators, adjust sync and history, and change artwork. |
-| Now Playing | Manage the queue, start radio, toggle autoplay and tap the cover to see lyrics. Use full screen for Minimal or Tabbed layouts with Chill, Beat or a black background. Beat uses local audio. |
+| Now Playing | Manage the queue, start radio, toggle autoplay and tap the cover to see lyrics. Tap the music notes button for full-screen lyrics. Use full screen for Minimal or Tabbed layouts with Chill, Beat or a black background. Beat uses local audio. |
 | Devices | Select a remote player to control it. Use **Move playback** to replace the destination queue and transfer playback. Enable incoming control under Account while the app is open. |
 | Activity | Follow server downloads and review pending files when your account has permission. |
 | Appearance | Choose light, dark or OLED, change accent colors, or match the current artwork. |
@@ -35,7 +35,9 @@ Synced imports follow their source. An owner can stop syncing before editing tra
 
 ## Offline listening
 
-Use **Save offline** on a track or the download button on an album or playlist. A circled arrow marks music available on the phone. Open **Library → Offline** to browse saved music without a connection. Downloaded playlists are snapshots. To pick up later edits, remove the local collection and download it again while connected.
+Music is saved to **Download/Aurral** by default. Under **Account → Storage → Choose folder**, select or create a folder such as **Internal storage → Aurral**. Tap **Move existing downloads** to move existing files too. Use a local folder visible to your other music players. On Android 8 and 9, allow storage access. Existing supported downloads migrate on startup. Each track needs temporary free space while it moves. Unrecognized formats stay private. Removing a download from Aurral also deletes the shared file used by other players.
+
+Use **Save offline** on a track or the download button on an album or playlist. A circled arrow marks music available on the phone. Select **Offline** in Library and narrow the results to albums, playlists or tracks. Clear the Downloads filter while disconnected to see previously opened collections, including those without local audio. Dimmed songs are skipped in playback. Long-press a cover or tap its three dots for queue, download and sharing options. Owners can rename editable playlists. Downloaded playlists are snapshots. To pick up later edits, remove the local collection and download it again while connected.
 
 Under **Account → Storage**, enable **Save space** to convert new downloads to AAC on the phone. Choose 64, 96, 128 or 192 kbps. At 96 kbps, four minutes of audio use roughly 2.9 MB before container overhead. Conversion is lossy and savings depend on the original file.
 

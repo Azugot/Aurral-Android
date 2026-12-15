@@ -76,7 +76,12 @@ fun Aurral.audioSources(): ResolvingDataSource.Factory {
         if (spec.uri.scheme !in listOf("http", "https")) throw IOException()
         val local = Offline(app.noBackupFilesDir, session).resolve(spec.uri.toString())
             ?: app.downloaded.value[app.playlistAliases[spec.uri.toString()] ?: spec.uri.toString()]?.takeIf { it.length()>0 }
-        if (local == null) spec else spec.withUri(android.net.Uri.fromFile(local))
+        if (local == null) spec else {
+            val uri = local.mediaUri()
+            if (uri.scheme == "content" && !runCatching {
+                    app.contentResolver.openFileDescriptor(uri,"r")?.use { it.statSize>0 } == true
+                }.getOrDefault(false)) spec else spec.withUri(uri)
+        }
     }
 }
 

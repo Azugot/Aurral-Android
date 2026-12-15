@@ -43,7 +43,7 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
     var style by remember { mutableStateOf(PlayerStyle.entries.find { it.name == prefs.getString("style",null) } ?: PlayerStyle.BLACK) }
     var personalize by rememberSaveable { mutableStateOf(false) }
     val tints = remember { Tints(prefs) }
-    var storageOpen by remember { mutableStateOf(false) }
+    var storageOpen by rememberSaveable { mutableStateOf(false) }
     val kbps by model.quality.collectAsStateWithLifecycle()
     val compact by model.compact.collectAsStateWithLifecycle()
     val batch by model.progress.collectAsStateWithLifecycle()
@@ -63,6 +63,9 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
     var playlistFilter by remember(screen.mix) { mutableStateOf<String?>(null) }
     var section by remember(screen.mix) { mutableStateOf(EditSection.TRACKS) }
     var discoverMode by rememberSaveable { mutableIntStateOf(0) }
+    val layoutPrefs = context.getSharedPreferences("discover",0)
+    var layout by remember { mutableStateOf(layoutPrefs.getString("layout",null)?.split(",") ?: defaultRails) }
+    var customize by remember { mutableStateOf(false) }
     val discovering = root && screen.tab == Tab.DISCOVER
     var removeCopy by remember { mutableStateOf<Track?>(null) }
     var receive by rememberSaveable(session.username,session.url.toString()) { mutableStateOf(false) }
@@ -90,7 +93,7 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
     val browsing = screen.tab == Tab.LIBRARY && root && !offline
     var searchingDownloads by rememberSaveable(offline,screen.group) { mutableStateOf(false) }
     val collection = screen.groups.getOrNull(screen.group)
-    fun leaveDownloads() { if (screen.group >= 0) model.chooseGroup(-1) else model.filter("tracks",false) }
+    fun leaveDownloads() { if (screen.group >= 0) model.chooseGroup(-1) else if (disconnected) model.toggleCached() else model.filter("tracks",false) }
     BackHandler(offline) { leaveDownloads() }
     var randomPlay = false
     val playTracks: (List<Track>,Int) -> Unit = { tracks,index ->
@@ -103,7 +106,15 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
             play()
         }
     }
-    val visibleTracks = remember(screen.tracks, playlistFilter) {
+    val visibleTracks = remember(screen.tracks,screen.entries,playlistFilter) {
+        val query = playlistFilter.orEmpty().trim()
+        if (screen.entries.isNotEmpty() && screen.entries.count { it.ready } == screen.tracks.size) {
+            var index=0
+            return@remember screen.entries.mapIndexedNotNull { pos, row ->
+                val value = if(row.ready) index++ else -pos-1
+                value.takeIf { query.isBlank() || row.title.contains(query,true) || row.artist.contains(query,true) }
+            }
+        }
         val q = playlistFilter.orEmpty().trim()
         screen.tracks.indices.filter { i ->
             val t = screen.tracks[i]
@@ -150,7 +161,7 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
         }
     }
     val downloads by (context.applicationContext as Aurral).downloaded.collectAsStateWithLifecycle()
-    CompositionLocalProvider(LocalStyle provides style,LocalDownloads provides downloads.keys,
+    CompositionLocalProvider(LocalQueue provides queueTracks,LocalStyle provides style,LocalDownloads provides downloads.keys,
         LocalTrackOptions provides TrackOptions(model, if (disconnected || player == null) null else startRadio)) {
     ArtworkProvider(session) {
     ThemedApp(tints,if (route.selected) route.cover else localArt) {
@@ -158,14 +169,14 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
             val compactHeader = !root || overview || discovering
             Row(Modifier.fillMaxWidth().padding(horizontal = if (compactHeader) 4.dp else 12.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                if (browsing && !overview) IconButton({accountOpen=true}) {
+                if ((browsing && !overview || offline && collection==null)) IconButton({accountOpen=true}) {
                     Box(Modifier.size(34.dp).background(MaterialTheme.colorScheme.primary,androidx.compose.foundation.shape.CircleShape),
                         contentAlignment=Alignment.Center) {
                         Text(session.username.take(1).uppercase(),color=MaterialTheme.colorScheme.onPrimary,
                             fontWeight=FontWeight.Bold,modifier=Modifier.semantics { contentDescription=tr("Conta", "Account") })
                     }
                 }
-                if (offline) IconButton(::leaveDownloads) {
+                if (offline && collection!=null) IconButton(::leaveDownloads) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack,tr("Voltar", "Back"))
                 } else if (!root) IconButton(model::up) { Icon(painterResource(R.drawable.ic_back_line), tr("Voltar", "Back")) }
                 if (compactHeader) {
@@ -175,10 +186,11 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
                         Text(tr("Pesquisar", "Search"), Modifier.padding(start = 10.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 } else {
-                    Text(if (offline) collection?.title ?: "Downloads" else if(browsing) tr("Sua biblioteca", "Your library") else screen.parent?.title ?: screen.mix?.name ?: screen.tab.title, Modifier.weight(1f),
+                    Text(if (offline) collection?.title ?: tr("Sua biblioteca","Your library") else if(browsing) tr("Sua biblioteca", "Your library") else screen.parent?.title ?: screen.mix?.name ?: screen.tab.title, Modifier.weight(1f),
                         fontSize = if (root && collection == null) 24.sp else 16.sp, fontWeight = FontWeight.Bold,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
+                if (discovering) IconButton({customize=true}) { Icon(painterResource(R.drawable.ic_tune),tr("Personalizar Descobrir","Customize Discover")) }
                 if (compactHeader) IconButton({ model.select(Tab.ACTIVITY) }) {
                     Icon(painterResource(R.drawable.ic_inbox), tr("Caixa de entrada", "Inbox"), Modifier.size(23.dp))
                 }
@@ -204,7 +216,9 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
                 if (root && !browsing && !compactHeader) IconButton({ accountOpen = true }) { Icon(Icons.Default.Person, tr("Conta", "Account")) }
             }
             if (discovering) {
-                SectionTabs(listOf(tr("Para você", "For you"), tr("Artistas", "Artists"), tr("Recentes", "Recent"), tr("Mais ouvidos", "Most played")), discoverMode) { discoverMode = it }
+                if(customize) CustomizeDiscover(layout,{ layout=it; layoutPrefs.edit().putString("layout",it.joinToString(",")).apply(); customize=false },{customize=false})
+                val modes=listOf(0,4,1,2,3)
+                SectionTabs(listOf(tr("Para você", "For you"), "Playlists", tr("Artistas", "Artists"), tr("Recentes", "Recent"), tr("Mais ouvidos", "Most played")), modes.indexOf(discoverMode)) { discoverMode = modes[it] }
             }
             if (root && !overview && screen.tab != Tab.DISCOVER && screen.tab != Tab.ACTIVITY && (!(offline || browsing) || searchingDownloads || screen.query.isNotEmpty())) {
                 OutlinedTextField(screen.query, model::search,
@@ -276,7 +290,7 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
                     }
                 }
                 else if (offline && screen.group < 0) states.SaveableStateProvider("downloads") {
-                    Downloads(screen,{ focus.clearFocus(); model.chooseGroup(it) },playTracks,{ removeCopy = it },enqueue,{ chosen = it })
+                    Downloads(screen,model,{ focus.clearFocus(); model.chooseGroup(it) },playTracks,{ removeCopy = it },enqueue,{ chosen = it })
                 }
                 else {
                     val slot = screen.mix?.let { "mix" } ?: screen.parent?.let { if (it.artist) "artist" else "album" } ?: screen.tab.name
@@ -284,7 +298,7 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
                         key(screen.kind, screen.favorites, screen.query, screen.parent?.id, screen.mix?.id, discoverMode) {
                             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 14.dp)) {
                                 val searching = root && screen.tab == Tab.SEARCH
-                                if (discovering) discoveryRows(screen, model, discoverMode)
+                                if (discovering) discoveryRows(screen, model, discoverMode,layout) { discoverMode=4 }
                                 screen.parent?.let { parent ->
                                     item {
                                         Column(Modifier.fillMaxWidth().padding(16.dp)) {
@@ -349,12 +363,12 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
                                             Button({ play(0) },enabled = screen.tracks.isNotEmpty() && player != null) {
                                                 Icon(Icons.Default.PlayArrow,null); Text(tr("Tocar", "Play"))
                                             }
-                                            TextButton({ model.deleteGroup(collection.key) },enabled = batch.isEmpty()) {
+                                            if(collection.key in saved) TextButton({ model.deleteGroup(collection.key) },enabled = batch.isEmpty()) {
                                                 Icon(Icons.Default.CheckCircle,tr("Remover download da coleção", "Remove collection download"),tint = Color(0xFF35BF75))
                                                 Text(tr(" Baixado · remover", " Downloaded · remove"))
                                             }
                                         }
-                                        if (screen.tracks.isEmpty()) Text(tr("Nenhum resultado.", "No results."))
+                                        if (screen.tracks.isEmpty() && screen.entries.isEmpty()) Text(tr("Nenhum resultado.", "No results."))
                                     }
                                 }
                                 if (searching && screen.tracks.isNotEmpty()) heading(tr("Disponíveis para ouvir", "Available to play"))
@@ -362,8 +376,20 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
                                 if (visible.isEmpty() && !playlistFilter.isNullOrBlank()) item {
                                     Text(tr("Nenhum resultado.", "No results."), Modifier.padding(16.dp))
                                 }
-                                items(visible.size, key = { "track:" + visible[it] + ":" + screen.tracks[visible[it]].key }) { position ->
+                                items(visible.size, key = { "track:" + visible[it] + ":" + screen.tracks.getOrNull(visible[it])?.key }) { position ->
                                     val index = visible[position]
+                                    if (index<0) {
+                                        val row=screen.entries[-index-1]
+                                        Row(Modifier.fillMaxWidth().heightIn(min=62.dp).padding(horizontal=16.dp)
+                                            .graphicsLayer { alpha=.43f }.semantics { disabled() },
+                                            verticalAlignment=Alignment.CenterVertically) {
+                                            Icon(painterResource(R.drawable.ic_notes),null,Modifier.size(44.dp).padding(9.dp))
+                                            Column(Modifier.padding(start=12.dp)) {
+                                                ItemTitle(row.title,row.artist.ifBlank { tr("Indisponível","Unavailable") })
+                                            }
+                                        }
+                                        return@items
+                                    }
                                     val track = screen.tracks[index]
                                     SongRow(track, player != null, current == track.key,
                                         pending.contains(track.favoriteKey), { play(index) }, { model.favorite(track) }, { chosen = track },
@@ -465,6 +491,7 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
                         Text(tr("Economizar espaço", "Save space"),Modifier.weight(1f),fontWeight=FontWeight.Bold)
                         Switch(compact,model::setCompact)
                     }
+                    DownloadFolder(batch.isEmpty()) { storageOpen=false; model.moveDownloads() }
                     Text(if (compact) tr("Novos downloads em AAC a $kbps kbps.", "New downloads use AAC at $kbps kbps.") else tr("Novos downloads na qualidade do servidor.", "New downloads use server quality."))
                     Text(tr("Qualidade da compactação", "Compression quality"),fontWeight=FontWeight.Bold)
                     Column {
@@ -498,18 +525,22 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
     }
 }
 
-private fun Screen.empty() = tracks.isEmpty() && lists.isEmpty() && cards.isEmpty() && shelves.isEmpty() && picks.isEmpty() &&
+private fun Screen.empty() = made.isEmpty() && editorial.isEmpty() && entries.isEmpty() && tracks.isEmpty() && lists.isEmpty() && cards.isEmpty() && shelves.isEmpty() && picks.isEmpty() &&
     local.albums.isEmpty() && local.artists.isEmpty() && catalog.releases.isEmpty() && catalog.names.isEmpty()
 
 @Composable
 private fun Filters(screen: Screen, model: LibraryModel) {
-    val choices = listOf("overview", "favorites", "artists", "tracks", "albums", "lists", "offline")
+    val choices = listOf("overview", "favorites", "artists", "tracks", "albums", "lists")
     val active = choices.indexOf(if (screen.favorites) "favorites" else screen.kind)
     val colors = MaterialTheme.colorScheme
+    Row(verticalAlignment=Alignment.CenterVertically) {
+    FilterChip(false,{model.filter("offline",false)},{Text("Offline")}, Modifier.padding(start=10.dp),
+        leadingIcon={Icon(painterResource(R.drawable.ic_download),null,Modifier.size(16.dp))},shape=RoundedCornerShape(24.dp))
     SectionTabs(listOf(tr("Visão geral","Overview"), tr("Favoritas","Favorites"), tr("Artistas","Artists"),
-        tr("Faixas","Tracks"), tr("Álbuns","Albums"), "Playlists", "Offline"), active) { index ->
+        tr("Faixas","Tracks"), tr("Álbuns","Albums"), "Playlists"), active) { index ->
         val kind = choices[index]
         model.filter(if (kind == "favorites") "tracks" else kind, kind == "favorites")
+    }
     }
     HorizontalDivider(color=colors.outlineVariant.copy(.45f))
 }

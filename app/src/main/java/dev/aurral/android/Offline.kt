@@ -7,7 +7,31 @@ import kotlinx.coroutines.*
 import okhttp3.Request
 import org.json.JSONObject
 
-internal class Offline(root: File, private val session: Session) {
+internal class Offline(root: File, private val session: Session, context: android.content.Context? = null) {
+    private val shared = context?.let { SharedMusic(it) }
+    private fun audio(dir: File): File {
+        val pointer = File(dir,"shared")
+        return if (pointer.exists()) pointer else File(dir,"audio")
+    }
+    private fun size(dir: File): Long {
+        val file = audio(dir)
+        return if (file.name == "shared") {
+            if (shared?.exists(file) == false) 0 else File(dir,"bytes").readText().toLong()
+        } else file.length()
+    }
+    suspend fun migrate(progress:(Int,Int)->Unit) = withContext(Dispatchers.IO) {
+        if (folder.listFiles().orEmpty().none { File(it,"audio").exists() }) return@withContext
+        val legacy=list().filter { File(entry(it.first),"audio").exists() }
+        legacy.forEachIndexed { i,(song,_) ->
+            progress(i+1,legacy.size)
+            val dir = entry(song)
+            val old = File(dir,"audio")
+            if (old.isFile && !File(dir,"shared").exists()) {
+                File(dir,"bytes").writeText(old.length().toString())
+                shared?.publish(dir,song,old)
+            }
+        }
+    }
     private val owner = MessageDigest.getInstance("SHA-256")
         .digest((session.url.toString() + "\u0000" + session.username).toByteArray())
         .joinToString("") { "%02x".format(it) }
@@ -22,7 +46,7 @@ internal class Offline(root: File, private val session: Session) {
     }
     fun index(songs: List<Track>) = buildMap<String,File> {
         for (song in songs) {
-            val audio = File(entry(song),"audio")
+            val audio = audio(entry(song))
             put(song.key,audio)
             if (song.id > 0) put(song.id.toString(),audio)
             if (song.id > 0 && song.albumId > 0)
@@ -31,11 +55,11 @@ internal class Offline(root: File, private val session: Session) {
     }
 
     fun resolve(uri: String): File? {
-        if (uri.startsWith(jobs)) return File(folder,"job-" + digest(uri) + "/audio").takeIf { it.isFile && it.length() > 0 }
+        if (uri.startsWith(jobs)) return audio(File(folder,"job-" + digest(uri))).takeIf { it.isFile && it.length() > 0 }
         if (!uri.startsWith(prefix)) return null
         val relative = uri.removePrefix(prefix)
         if (!pattern.matches(relative)) return null
-        return File(folder, relative.replace('/','-') + "/audio").takeIf { it.isFile && it.length() > 0 }
+        return audio(File(folder, relative.replace('/','-'))).takeIf { it.isFile && it.length() > 0 }
     }
     fun list(): List<Pair<Track, Long>> = folder.listFiles().orEmpty().filter { !it.name.startsWith(".") }
         .mapNotNull { dir -> runCatching {
@@ -44,14 +68,17 @@ internal class Offline(root: File, private val session: Session) {
                 data.getString("artist"), data.getString("album"),job = data.text("job").ifBlank { null },
                 artwork = data.text("artwork"), recordHistory = data.optBoolean("history",true))
             require(entry(track) == dir)
-            val size = File(dir,"audio").length()
+            val size = size(dir)
             require(size > 0)
             track to size
         }.getOrNull() }.sortedBy { it.first.title.lowercase() }
 
     suspend fun download(api: AurralApi, session: Session, song: Track, kbps: Int? = null) = withContext(Dispatchers.IO) {
         val destination = entry(song)
-        if (destination.exists()) return@withContext
+        if (destination.exists()) {
+            if (size(destination)>0) return@withContext
+            destination.deleteRecursively()
+        }
         folder.mkdirs()
         val temp = File(folder, "." + java.util.UUID.randomUUID())
         if (!temp.mkdir()) throw IOException()
@@ -82,12 +109,30 @@ internal class Offline(root: File, private val session: Session) {
                 .put("artwork",artworkUrl(session.url,song.artwork)?.encodedPath)
                 .put("artist",song.artist).put("album",song.album).put("title",song.title).toString())
             ensureActive()
-            if (!temp.renameTo(destination)) throw IOException()
+            File(temp,"bytes").writeText(File(temp,"audio").length().toString())
+            shared?.publish(temp,song,File(temp,"audio"))
+            if (!temp.renameTo(destination)) {
+                shared?.delete(File(temp,"shared"))
+                throw IOException()
+            }
         } finally { temp.deleteRecursively() }
     }
-    suspend fun compress(song: Track, kbps: Int, skipped: (Skip) -> Unit) = compactAudio(File(entry(song),"audio"),kbps,skipped)
+    suspend fun compress(song: Track, kbps: Int, skipped: (Skip) -> Unit) = withContext(Dispatchers.IO) {
+        val dir = entry(song)
+        val file = audio(dir)
+        if (file.name != "shared") compactAudio(file,kbps,skipped)
+        else {
+            val bytes = File(dir,"bytes")
+            val delta = shared!!.compress(file,song,kbps,skipped)
+            bytes.writeText((bytes.readText().toLong()-delta).toString())
+            delta
+        }
+    }
+
+    suspend fun move(song:Track) = withContext(Dispatchers.IO) { shared!!.move(entry(song),song) }
 
     fun remove(song: Track) {
+        shared?.delete(File(entry(song),"shared"))
         if (!entry(song).deleteRecursively()) throw IOException()
     }
     private val groups = File(root, "groups/$owner")
@@ -102,7 +147,7 @@ internal class Offline(root: File, private val session: Session) {
     fun savedGroups() = descriptors().associate { file ->
         file.nameWithoutExtension to runCatching {
             val keys = file.keys()
-            keys.isNotEmpty() && keys.all { File(folder,"$it/audio").length() > 0 }
+            keys.isNotEmpty() && keys.all { size(File(folder,it)) > 0 }
         }.getOrDefault(false)
     }
     fun removeGroup(key: String): List<Track> {
@@ -130,7 +175,7 @@ internal class Offline(root: File, private val session: Session) {
         temp.writeText(JSONObject().put("title",title).put("order",order).put("type",if (id.startsWith("list:")) "playlist" else releaseType).toString())
         if (!temp.renameTo(File(groups,digest(id)+".json"))) throw IOException()
     }
-    fun savedDates(songs: List<Track>) = songs.associate { it.key to File(entry(it),"audio").lastModified() }
+    fun savedDates(songs: List<Track>) = songs.associate { it.key to audio(entry(it)).lastModified() }
     fun collections(songs: List<Track>) = localGroups(songs).map { it.title to it.tracks }
     fun localGroups(songs: List<Track>): List<SavedGroup> {
         val index = songs.associateBy { entry(it).name }
@@ -144,10 +189,50 @@ internal class Offline(root: File, private val session: Session) {
             }.getOrNull()
         }.sortedBy { it.title }
     }
+    private val seen = File(groups,"seen")
+    fun rememberCollection(page: Screen) {
+        if (page.mix == null && page.parent?.artist != false) return
+        val id = page.mix?.let { "list:"+it.id } ?: "album:"+page.parent!!.id
+        val rows = org.json.JSONArray()
+        val songs = page.tracks.iterator()
+        val entries = page.entries.ifEmpty { page.tracks.map { PlaylistEntry(it.key,it.title,it.artist,true) } }
+        for (entry in entries) {
+            val track = if (entry.ready && songs.hasNext()) songs.next() else null
+            rows.put(JSONObject().put("title",entry.title).put("artist",entry.artist)
+                .put("key",track?.key).put("id",track?.id))
+        }
+        if (rows.length()==0) return
+        seen.mkdirs()
+        val tmp = File.createTempFile("snapshot",".tmp",seen)
+        tmp.writeText(JSONObject().put("title",page.mix?.name ?: page.parent?.title)
+            .put("type",if(page.mix!=null) "Playlist" else page.parent?.releaseType.orEmpty()).put("rows",rows).toString())
+        if(!tmp.renameTo(File(seen,digest(id)+".json"))) tmp.delete()
+    }
+    fun cachedGroups(songs:List<Track>,includeEmpty:Boolean):List<SavedGroup> {
+        val saved = localGroups(songs).associateBy { it.key }.toMutableMap()
+        val byKey = songs.associateBy { it.key }
+        val byId = songs.filter { it.id>0 }.associateBy { it.id }
+        for (file in seen.listFiles().orEmpty().filter { it.extension=="json" }) runCatching {
+            val data = JSONObject(file.readText())
+            val rows = data.objects("rows")
+            val local = mutableListOf<Track>()
+            val entries = rows.map {
+                val song = byKey[it.text("key")] ?: byId[it.optLong("id")]
+                if(song!=null) local.add(song)
+                PlaylistEntry(it.text("key"),it.text("title"),it.text("artist"),song!=null)
+            }
+            val key = file.nameWithoutExtension
+            val previous = saved[key]
+            if ((local.isNotEmpty() || includeEmpty) && (previous==null || local.size>=previous.tracks.size))
+                saved[key]=SavedGroup(key,data.text("title"),local,releaseKind(data.text("type"),rows.size,false),
+                    previous?.added ?: file.lastModified(),entries)
+        }
+        return saved.values.sortedBy { it.title }
+    }
     fun clear() { folder.deleteRecursively(); groups.deleteRecursively() }
 }
 
-data class SavedGroup(val key: String, val title: String, val tracks: List<Track>, val type: String, val added: Long)
+data class SavedGroup(val key: String, val title: String, val tracks: List<Track>, val type: String, val added: Long, val entries:List<PlaylistEntry> = emptyList())
 
 internal fun releaseKind(type: String,count: Int,playlist: Boolean) = when {
     playlist || type.equals("playlist",true) -> "Playlist"

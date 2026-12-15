@@ -120,10 +120,11 @@ internal fun PlaylistActions(list: MusicList, session: Session, online: Boolean,
         }
         Action(R.drawable.ic_send, tr("Compartilhar playlist", "Share playlist")) {
             dismiss()
+            if (list.browse.isNotEmpty()) return@Action context.shareText(list.name)
             val path = if (list.flow) "flows/" else "library/playlists/"
             context.shareText(list.name + "\n" + session.url.resolve(path)!!.withId(list.id))
         }
-        if (online && !list.flow) {
+        if (online && !list.flow && list.browse.isEmpty()) {
             fun open(section: EditSection) { dismiss(); edit(section) }
             if (owner) Action(R.drawable.ic_pencil, tr("Editar detalhes", "Edit details")) { open(EditSection.DETAILS) }
             ActionDivider()

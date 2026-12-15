@@ -39,6 +39,8 @@ data class Screen(
     val next: Int? = null,
     val tab: Tab = Tab.LIBRARY,
     val kind: String = "tracks",
+    val made: List<MusicList> = emptyList(),
+    val editorial: List<MusicList> = emptyList(),
     val overview: Overview? = null,
     val genre: String = "",
     val sort: String = "",
@@ -48,6 +50,7 @@ data class Screen(
     val lists: List<MusicList> = emptyList(),
     val groups: List<SavedGroup> = emptyList(),
     val group: Int = -1,
+    val includeEmpty:Boolean = false,
     val savedDates: Map<String,Long> = emptyMap(),
     val bytes: Long = 0,
     val unavailable: Int = 0,
@@ -120,7 +123,7 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
     val saved = MutableStateFlow<Map<String,Boolean>>(emptyMap())
     private suspend fun updateGroups(session: Session) {
         val (known,index) = withContext(Dispatchers.IO) {
-            val files = Offline(app.noBackupFilesDir,session)
+            val files = Offline(app.noBackupFilesDir,session,app)
             files.savedGroups() to files.index(files.list().map { it.first })
         }
         if (app.session === session) {
@@ -205,6 +208,12 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
             if (session == null) state.value = Screen()
             else {
                 app.session = session
+                try { Offline(app.noBackupFilesDir,session,app).migrate { i,total ->
+                    progress.value=tr("Movendo músicas","Moving music")+" · $i/$total"
+                } }
+                catch (e: CancellationException) { throw e }
+                catch (_: Exception) { notices.trySend(tr("Não foi possível mover todas as músicas para a pasta escolhida.", "Some songs could not move to the selected folder.")) }
+                finally { progress.value="" }
                 updateGroups(session)
                 state.value = Screen(session = session, busy = true, kind = "overview")
                 setOffline(!reachable(session))
@@ -285,7 +294,7 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
     fun signOut() {
         val previous = app.session ?: return
         val assets = app.api.assets
-        viewModelScope.launch(Dispatchers.IO) { Offline(app.noBackupFilesDir, previous).clear(); assets?.clear() }
+        viewModelScope.launch(Dispatchers.IO) { Offline(app.noBackupFilesDir,previous,app).clear(); assets?.clear() }
         clearNavigation()
         synchronized(app) { app.session = null }
         perform(Screen()) {
@@ -356,9 +365,9 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun refresh(screen: Screen = state.value) = show(fresh(screen.tab).copy(
-        parent = screen.parent, mix = screen.mix, genre = screen.genre, sort = screen.sort, group = screen.group, kind = screen.kind, query = screen.query, favorites = screen.favorites))
+        includeEmpty=screen.includeEmpty, parent = screen.parent, mix = screen.mix, genre = screen.genre, sort = screen.sort, group = screen.group, kind = screen.kind, query = screen.query, favorites = screen.favorites))
 
-    fun search(query: String) = show(fresh().copy(query = query, genre = state.value.genre, sort = state.value.sort, group = state.value.group, kind = state.value.kind,
+    fun search(query: String) = show(fresh().copy(query = query, includeEmpty=state.value.includeEmpty, genre = state.value.genre, sort = state.value.sort, group = state.value.group, kind = state.value.kind,
         favorites = state.value.favorites), typing = true)
 
     fun filter(kind: String, favorites: Boolean) =
@@ -367,7 +376,13 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
         show(fresh(Tab.LIBRARY).copy(kind = "albums", genre = genre, sort = sort))
     }
 
-    fun chooseGroup(index: Int) = show(fresh().copy(kind = "offline",group = index))
+    fun toggleCached() = show(fresh(Tab.LIBRARY).copy(kind="offline",includeEmpty=!state.value.includeEmpty))
+    private suspend fun snapshot(page: Screen) = withContext(Dispatchers.IO) {
+        val session = page.session ?: return@withContext
+        if(app.session===session) runCatching { Offline(app.noBackupFilesDir,session,app).rememberCollection(page) }
+    }
+
+    fun chooseGroup(index: Int) = show(fresh().copy(kind = "offline",group = index, includeEmpty=state.value.includeEmpty))
 
     fun more() {
         val current = state.value
@@ -383,16 +398,16 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
         }
         if (current.kind == "offline") {
             val (entries, groups, dates) = withContext(Dispatchers.IO) {
-                val files = Offline(app.noBackupFilesDir,session)
+                val files = Offline(app.noBackupFilesDir,session,app)
                 val all = files.list()
                 val songs = all.map { it.first }
-                Triple(all,files.localGroups(songs),files.savedDates(songs))
+                Triple(all,files.cachedGroups(songs,current.includeEmpty),files.savedDates(songs))
             }
             val group = current.group.takeIf { it in groups.indices } ?: -1
             val matches = (groups.getOrNull(group)?.tracks ?: entries.map { it.first }).filter {
                 (it.title + " " + it.artist + " " + it.album).contains(current.query.trim(), true)
             }
-            state.value = current.copy(busy = false, tracks = matches, groups = groups, group = group, savedDates = dates, bytes = entries.sumOf { it.second })
+            state.value = current.copy(busy = false, tracks = matches, groups = groups, group = group, entries=groups.getOrNull(group)?.entries.orEmpty(), savedDates = dates, bytes = entries.sumOf { it.second })
             return
         }
         if (current.kind == "overview") {
@@ -417,15 +432,19 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
                 val tracks = if (starred == null) result.playable else result.playable.map { it.copy(favorite = it.favoriteKey in starred) }
                 current.copy(busy = false, tracks = tracks, entries = result.entries, unavailable = result.unavailable)
             }
+            if (current.mix!=null) snapshot(state.value)
             return
         }
         if (current.parent == null && current.tab == Tab.DISCOVER) {
             return coroutineScope {
+                val personal = async { secondary { app.api.browseLists(session,true) }.orEmpty() }
+                val editorial = async { secondary { app.api.browseLists(session,false) }.orEmpty() }
                 val picks = async { secondary { app.api.discovery(session) } }
-                val rails = app.api.home(session)
+                val rails = secondary { app.api.home(session) }.orEmpty()
                 state.value = current.copy(shelves = rails)
                 val results = picks.await()
-                state.value = state.value.copy(busy = false, picks = results.orEmpty(),
+                state.value = state.value.copy(picks=results.orEmpty(),made=personal.await())
+                state.value = state.value.copy(busy = false, editorial=editorial.await(),
                     error = if (results == null) tr("Recomendações indisponíveis.", "Recommendations unavailable.") else null)
             }
         }
@@ -455,9 +474,11 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
         state.value = state.value.copy(
             busy = false,
             tracks = (state.value.tracks + page.tracks).distinctBy { it.id },
+            entries = current.entries + page.entries,
             cards = (current.cards + page.cards).distinctBy { it.id },
             next = if (page.hasMore) page.number + 1 else null
         )
+        if (current.parent?.artist==false && !page.hasMore) snapshot(state.value)
     }
 
     private suspend fun <T> secondary(block: suspend () -> T): T? = try {
@@ -518,7 +539,7 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
         sending.value += key
         val task = viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
             try {
-                val files = Offline(app.noBackupFilesDir, session)
+                val files = Offline(app.noBackupFilesDir,session,app)
                 if (remove) withContext(Dispatchers.IO) {
                     files.remove(track)
                     app.api.assets?.unpin(track,files.list().map { it.first })
@@ -571,7 +592,7 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
             return
         }
         batch = viewModelScope.launch {
-            val files = Offline(app.noBackupFilesDir,session)
+            val files = Offline(app.noBackupFilesDir,session,app)
             val kbps = quality.value
             var savedBytes = 0L
             var changed = 0
@@ -580,7 +601,9 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
                 val songs = withContext(Dispatchers.IO) { files.list() }
                 songs.forEachIndexed { i, (song, _) ->
                     progress.value = tr("Compactando · ${i+1} de ${songs.size} · ${song.title}", "Compressing · ${i+1} of ${songs.size} · ${song.title}")
-                    val bytes = files.compress(song,kbps) { skipped[it] = (skipped[it] ?: 0) + 1 }
+                    val bytes = try { files.compress(song,kbps) { skipped[it] = (skipped[it] ?: 0) + 1 } }
+                    catch(e:CancellationException) { throw e }
+                    catch(_:Exception) { skipped[Skip.CHECK]=(skipped[Skip.CHECK] ?: 0)+1; 0L }
                     if (bytes > 0) {
                         savedBytes += bytes
                         changed++
@@ -599,6 +622,32 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun moveDownloads() {
+        val session=app.session ?: return
+        if (batch?.isActive==true || downloads.isNotEmpty()) {
+            notices.trySend(tr("Aguarde os downloads.","Wait for downloads to finish."))
+            return
+        }
+        batch=viewModelScope.launch {
+            val files=Offline(app.noBackupFilesDir,session,app)
+            var moved=0
+            var failed=0
+            try {
+                val songs=withContext(Dispatchers.IO) { files.list() }
+                songs.forEachIndexed { index,(song,_) ->
+                    progress.value=tr("Movendo","Moving")+" · "+(index+1)+"/"+songs.size+" · "+song.title
+                    try { if (files.move(song)) moved++ }
+                    catch(e:CancellationException) { throw e }
+                    catch(_:Exception) { failed++ }
+                }
+                notices.send(tr("$moved movidas · $failed falhas","$moved moved · $failed failed"))
+            } finally {
+                progress.value=""
+                if (app.session===session) withContext(kotlinx.coroutines.NonCancellable) { updateGroups(session) }
+            }
+        }
+    }
+
     fun cancelBatch() { batch?.cancel() }
 
     fun deleteGroup(key: String) {
@@ -609,7 +658,7 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
             try {
                 progress.value = tr("Removendo cópia local…", "Removing local copy…")
                 withContext(Dispatchers.IO) {
-                    val files = Offline(app.noBackupFilesDir,session)
+                    val files = Offline(app.noBackupFilesDir,session,app)
                     val removed = files.removeGroup(key)
                     val others = files.list().map { it.first }
                     removed.forEach { assets?.unpin(it,others) }
@@ -628,24 +677,26 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun downloadAll() {
+    fun downloadAll(page: Screen = state.value) {
         if (batch?.isActive == true || downloads.isNotEmpty()) return
-        val page = state.value
         val session = page.session ?: return
         val title = page.mix?.name ?: page.parent?.title ?: return
         val id = page.mix?.let { "list:" + it.id } ?: "album:" + page.parent?.id
-        val files = Offline(app.noBackupFilesDir, session)
+        val files = Offline(app.noBackupFilesDir,session,app)
         batch = viewModelScope.launch {
             try {
                 val kbps = downloadQuality
                 progress.value = tr("Preparando ", "Preparing ") + title
                 val songs = page.tracks.toMutableList()
+                val entries = page.entries.toMutableList()
                 var next = page.next
                 while (next != null && page.parent != null) {
                     val more = app.api.library(session,"",next,parent = page.parent)
                     songs.addAll(more.tracks)
+                    entries.addAll(more.entries)
                     next = if (more.hasMore && more.number >= next) more.number + 1 else null
                 }
+                snapshot(page.copy(tracks=songs,entries=entries))
                 val unique = songs.distinctBy { it.key }
                 withContext(Dispatchers.IO) { files.saveGroup(id,title,songs,page.parent?.releaseType.orEmpty()) }
                 var failed = page.unavailable

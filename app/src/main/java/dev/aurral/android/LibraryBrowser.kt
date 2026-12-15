@@ -61,13 +61,13 @@ internal fun LibraryBrowser(screen:Screen,model:LibraryModel,saved: Map<String,B
                 items(tracks.size,key={"t:"+tracks[it].key}) { song(tracks,it,grid) }
                 items(cards,key={"c:"+it.id}) { card ->
                     val type = if(card.artist) tr("Artista", "Artist") else listOf(card.releaseType.ifBlank { tr("Álbum", "Album") },card.subtitle).filter { it.isNotBlank() }.joinToString(" · ")
-                    ShelfEntry(grid,card.title,type,!card.artist && saved[digest("album:"+card.id)]==true,{model.open(card)}) {
+                    ShelfEntry(grid,card.title,type,!card.artist && saved[digest("album:"+card.id)]==true,{model.open(card)},album=card) {
                         Cover(card.image(320),it,card.artist)
                     }
                 }
                 items(lists,key={"p:"+it.flow+it.id}) { list ->
                     val type = (if(list.flow) "Flow" else "Playlist") + (list.size?.let { " · "+it+tr(" faixas", " tracks") } ?: "")
-                    ShelfEntry(grid,list.name,type,saved[digest("list:"+list.id)]==true,{model.openList(list)}) { mod ->
+                    ShelfEntry(grid,list.name,type,saved[digest("list:"+list.id)]==true,{model.openList(list)},list=list) { mod ->
                         PlaylistImage(list, mod) {
                         val cached = model.listArt[list.id]
                         if (cached == null) LaunchedEffect(list) { model.preview(list) }
@@ -109,7 +109,7 @@ internal fun LibraryBrowser(screen:Screen,model:LibraryModel,saved: Map<String,B
 }
 
 @Composable
-private fun ShelfEntry(grid:Boolean,title:String,sub:String,downloaded:Boolean,click:()->Unit,art:@Composable (Modifier)->Unit) {
+private fun ShelfEntry(grid:Boolean,title:String,sub:String,downloaded:Boolean,click:()->Unit,album:CardItem?=null,list:MusicList?=null,art:@Composable (Modifier)->Unit) {
     val label = @Composable {
         Text(title,fontWeight=FontWeight.SemiBold,maxLines=if(grid) 2 else 1,overflow=TextOverflow.Ellipsis,
             fontSize=if(grid) 14.sp else 17.sp,lineHeight=19.sp)
@@ -120,11 +120,11 @@ private fun ShelfEntry(grid:Boolean,title:String,sub:String,downloaded:Boolean,c
     }
     val mod=Modifier.fillMaxWidth().clickable(onClick=click)
     if(grid) Column(mod) {
-        art(Modifier.fillMaxWidth().aspectRatio(1f))
+        CollectionArt(Modifier.fillMaxWidth().aspectRatio(1f),album,list,click,art)
         Spacer(Modifier.height(7.dp))
         label()
     } else Row(mod.padding(horizontal=16.dp,vertical=6.dp),verticalAlignment=Alignment.CenterVertically) {
-        art(Modifier.size(62.dp))
+        CollectionArt(Modifier.size(62.dp),album,list,click,art)
         Column(Modifier.weight(1f).padding(start=13.dp)) { label() }
     }
 }

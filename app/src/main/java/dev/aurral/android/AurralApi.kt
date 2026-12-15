@@ -28,7 +28,7 @@ data class Track(val id: Long, val albumId: Long, val title: String, val artist:
     fun stream(base: HttpUrl) = if (job == null) base.resolve("api/library/stream/$albumId/$id")!!
         else base.resolve("api/playlists/stream/")!!.withId(job)
 }
-data class Page(val tracks: List<Track>, val number: Int, val hasMore: Boolean, val cards: List<CardItem> = emptyList())
+data class Page(val tracks: List<Track>, val number: Int, val hasMore: Boolean, val cards: List<CardItem> = emptyList(), val entries: List<PlaylistEntry> = emptyList())
 class HttpError(val status: Int) : IOException()
 class Incompatible : IOException()
 
@@ -140,7 +140,7 @@ class AurralApi(client: OkHttpClient = OkHttpClient()) {
         val url = session.url.resolve("api/library")!!.newBuilder()
             .addQueryParameter("kind", kind)
             .addQueryParameter("compact", "true")
-            .addQueryParameter("availableOnly", "true")
+            .addQueryParameter("availableOnly", if (parent?.artist == false) "false" else "true")
             .addQueryParameter("pageSize", pageSize.toString())
             .addQueryParameter("page", page.toString())
             .apply {
@@ -166,13 +166,17 @@ class AurralApi(client: OkHttpClient = OkHttpClient()) {
             if (!track.optBoolean("available")) return@mapNotNull null
             val files = track.objects("files").filter { it.optBoolean("available") && it.optLong("albumId") > 0 }
             val album = files.firstOrNull { it.optLong("albumId") == selected }?.optLong("albumId")
-                ?: files.firstOrNull()?.optLong("albumId") ?: track.optJSONArray("albums")?.optJSONObject(0)?.optLong("albumId")
+                ?: selected ?: files.firstOrNull()?.optLong("albumId") ?: track.optJSONArray("albums")?.optJSONObject(0)?.optLong("albumId")
             if (album == null || album <= 0) return@mapNotNull null
             val info = byId[album]
             val artist = track.text("artistName").ifBlank { info?.subtitle.orEmpty() }
             Track(track.getLong("id"), album, track.getString("title"), artist, info?.title.orEmpty(),
                 track.text("identityKey").takeIf { it.isNotBlank() }?.let { "song:$it" }, track.optBoolean("userFavorite"))
         }
-        return Page(items, data.getInt("page"), data.getBoolean("hasMore"), cards)
+        val entries = if (selected == null) emptyList() else {
+            val ids = items.map { it.id }.toSet()
+            data.objects("tracks").map { PlaylistEntry(it.text("id"),it.text("title"),it.text("artistName").ifBlank { parent.subtitle },it.optLong("id") in ids) }
+        }
+        return Page(items, data.getInt("page"), data.getBoolean("hasMore"), cards, entries)
     }
 }
