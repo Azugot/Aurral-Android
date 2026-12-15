@@ -53,12 +53,12 @@ internal fun LiveLyrics(content: List<Verse>?, current: Int, focus: Boolean, see
     Box(Modifier.fillMaxSize(),contentAlignment = Alignment.Center) {
         when {
             content == null -> CircularProgressIndicator()
-            lines.isEmpty() -> TextButton(retry) { Text("Letra indisponível · Tentar novamente") }
+            lines.isEmpty() -> TextButton(retry) { Text(tr("Letra indisponível · Tentar novamente", "Lyrics unavailable · Try again")) }
             focus && lines.any { it.time != null } -> AnimatedContent(current.coerceAtLeast(0), transitionSpec = {
                 val dir = if (targetState >= initialState) 1 else -1
                 (slideInVertically(tween(300)) { dir*it/3 } + fadeIn(tween(240))) togetherWith
                     (slideOutVertically(tween(240)) { -dir*it/3 } + fadeOut(tween(145)))
-            },contentAlignment=Alignment.Center,label="Verso") { i ->
+            },contentAlignment=Alignment.Center,label=tr("Verso", "Line")) { i ->
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(lines[i].value, style = MaterialTheme.typography.headlineLarge.copy(fontSize=38.sp,lineHeight=40.sp),
                     fontWeight = FontWeight.Bold,textAlign = androidx.compose.ui.text.style.TextAlign.Center)

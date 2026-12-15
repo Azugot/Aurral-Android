@@ -59,7 +59,7 @@ internal fun Deck(song: Track, playing: Boolean, position: Long, duration: Long,
                     targetContentZIndex = -1f
                 }
             }
-        },label="Modo do player") { page ->
+        },label=tr("Modo do player", "Player mode")) { page ->
         val immersive = page.first
         val queueVisible = page.second
         val compact = immersive && minimal
@@ -78,7 +78,7 @@ internal fun Deck(song: Track, playing: Boolean, position: Long, duration: Long,
                             }
                             Text(listOf(song.artist,song.album).filter { it.isNotBlank() }.joinToString(" · "),
                                 maxLines=1,overflow=TextOverflow.Ellipsis,color=LocalContentColor.current.copy(.76f))
-                            if (device != null) Text("Controlando "+device,Modifier.clickable(onClick=devices),
+                            if (device != null) Text(tr("Controlando ", "Controlling ")+device,Modifier.clickable(onClick=devices),
                                 color=if (colors.surface.luminance()<.45f) Color(0xFFB6EC94) else Color(0xFF205D22),
                                 fontSize=13.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
                         }
@@ -93,23 +93,23 @@ internal fun Deck(song: Track, playing: Boolean, position: Long, duration: Long,
                                 PlayingArt(song.cover,Modifier.size(46.dp).clickable { minimal=false; prefs.edit().putBoolean("minimal",false).apply() })
                                 Box(Modifier.weight(1f).padding(start=8.dp)) { title() }
                             } else IconButton({action("toggle_shuffle")},enabled=enabled) {
-                                Icon(painterResource(R.drawable.ic_shuffle),"Aleatório",tint=if(shuffle) accent else LocalContentColor.current.copy(.74f))
+                                Icon(painterResource(R.drawable.ic_shuffle),tr("Aleatório", "Shuffle"),tint=if(shuffle) accent else LocalContentColor.current.copy(.74f))
                             }
-                            IconButton({action("previous")},enabled=enabled) { Icon(painterResource(R.drawable.ic_previous),"Anterior",Modifier.size(29.dp)) }
+                            IconButton({action("previous")},enabled=enabled) { Icon(painterResource(R.drawable.ic_previous),tr("Anterior", "Previous"),Modifier.size(29.dp)) }
                             FilledIconButton({action("toggle_play_pause")},Modifier.size(if(compact) 48.dp else 62.dp),enabled=enabled,
                                 colors=if (immersive) IconButtonDefaults.filledIconButtonColors(containerColor=Color.White.copy(.24f), contentColor=Color.White) else IconButtonDefaults.filledIconButtonColors()) {
                                 PlaybackIcon(playing,Modifier.size(31.dp))
                             }
-                            IconButton({action("next")},enabled=enabled) { Icon(painterResource(R.drawable.ic_next),"Próxima",Modifier.size(29.dp)) }
+                            IconButton({action("next")},enabled=enabled) { Icon(painterResource(R.drawable.ic_next),tr("Próxima", "Next"),Modifier.size(29.dp)) }
                             if (!compact) IconButton({action("toggle_repeat")},enabled=enabled) {
-                                if(repeat==1) Text("↻ 1") else Icon(painterResource(R.drawable.ic_repeat),"Repetir",tint=if(repeat==2) accent else LocalContentColor.current.copy(.74f))
+                                if(repeat==1) Text("↻ 1") else Icon(painterResource(R.drawable.ic_repeat),tr("Repetir", "Repeat"),tint=if(repeat==2) accent else LocalContentColor.current.copy(.74f))
                             }
                         }
                     }
                     val progress = @Composable {
                         var drag by remember(song.key) { mutableStateOf<Float?>(null) }
                         val ratio = (position.toFloat()/duration.coerceAtLeast(1L)).coerceIn(0f,1f)
-                        Slider(drag ?: ratio,{drag=it},Modifier.semantics { contentDescription="Posição da música" },
+                        Slider(drag ?: ratio,{drag=it},Modifier.semantics { contentDescription=tr("Posição da música", "Track position") },
                             enabled=seekable && duration>0 && enabled,onValueChangeFinished={drag?.let { seek((it*duration).toLong()) }; drag=null})
                         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
                             SmallText(timeLabel(drag?.let { (it*duration).toLong() } ?: position))
@@ -118,16 +118,16 @@ internal fun Deck(song: Track, playing: Boolean, position: Long, duration: Long,
                     }
                     Column(Modifier.safeDrawingPadding().padding(horizontal=18.dp),horizontalAlignment=Alignment.CenterHorizontally) {
                         Row(Modifier.playerSwipe(up={showQueue=true},down=::back),verticalAlignment=Alignment.CenterVertically) {
-                            if(!immersive) IconButton(::back) { Icon(Icons.Default.KeyboardArrowDown,"Voltar") }
-                            if(!immersive) Text(if(queueVisible) "A seguir" else "Tocando agora",Modifier.weight(1f),textAlign=TextAlign.Center,fontWeight=FontWeight.Bold)
+                            if(!immersive) IconButton(::back) { Icon(Icons.Default.KeyboardArrowDown,tr("Voltar", "Back")) }
+                            if(!immersive) Text(if(queueVisible) tr("A seguir", "Up next") else tr("Tocando agora", "Now playing"),Modifier.weight(1f),textAlign=TextAlign.Center,fontWeight=FontWeight.Bold)
                             else Spacer(Modifier.weight(1f))
-                            if(!immersive) IconButton({showQueue=!queueVisible}) { Icon(painterResource(R.drawable.ic_queue),"Fila de reprodução") }
+                            if(!immersive) IconButton({showQueue=!queueVisible}) { Icon(painterResource(R.drawable.ic_queue),tr("Fila de reprodução", "Playback queue")) }
                             else {
-                                IconButton(devices) { Icon(painterResource(R.drawable.ic_devices),"Dispositivos") }
-                                IconButton({options=true}) { Icon(Icons.Default.Settings,"Estilo e visualizador") }
+                                IconButton(devices) { Icon(painterResource(R.drawable.ic_devices),tr("Dispositivos", "Devices")) }
+                                IconButton({options=true}) { Icon(Icons.Default.Settings,tr("Estilo e visualizador", "Layout and visualizer")) }
                             }
                             IconButton({full=!immersive; showQueue=false}) {
-                                Icon(painterResource(if(immersive) R.drawable.ic_shrink else R.drawable.ic_expand),if(immersive) "Sair da tela cheia" else "Tela cheia")
+                                Icon(painterResource(if(immersive) R.drawable.ic_shrink else R.drawable.ic_expand),if(immersive) tr("Sair da tela cheia", "Exit full screen") else tr("Tela cheia", "Full screen"))
                             }
                         }
                         if (!compact && (immersive || queueVisible)) {
@@ -136,7 +136,7 @@ internal fun Deck(song: Track, playing: Boolean, position: Long, duration: Long,
                                 Box(Modifier.weight(1f).padding(start=12.dp)) { title() }
                             }
                             if (immersive) Row(Modifier.fillMaxWidth()) {
-                                listOf("Letras","Fila").forEachIndexed { i,name ->
+                                listOf(tr("Letras", "Lyrics"),tr("Fila", "Queue")).forEachIndexed { i,name ->
                                     TextButton({showQueue=i==1}) { Text(name,color=Color.White.copy(if(queueVisible==(i==1)) 1f else .52f),fontWeight=FontWeight.Bold) }
                                 }
                             }
@@ -144,18 +144,18 @@ internal fun Deck(song: Track, playing: Boolean, position: Long, duration: Long,
                         if (!immersive && !queueVisible) {
                             Column(Modifier.weight(1f).widthIn(max=480.dp).verticalScroll(rememberScrollState()),
                                 horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center) {
-                                val angle by animateFloatAsState(if(flipped) 180f else 0f,tween(490),label="Capa")
+                                val angle by animateFloatAsState(if(flipped) 180f else 0f,tween(490),label=tr("Capa", "Cover"))
                                 Box(Modifier.widthIn(max=365.dp).fillMaxWidth().aspectRatio(1f).graphicsLayer {
                                     rotationY=if(angle<=90) angle else angle-180f
                                     cameraDistance=13*density
                                 }.background(colors.surface.copy(.45f),RoundedCornerShape(12.dp))
-                                    .clickable(onClickLabel=if(flipped) "Mostrar capa" else "Mostrar letra") { flipped=!flipped }
-                                    .semantics { contentDescription=if(flipped) "Mostrar capa" else "Mostrar letra" }) {
+                                    .clickable(onClickLabel=if(flipped) tr("Mostrar capa", "Show cover") else tr("Mostrar letra", "Show lyrics")) { flipped=!flipped }
+                                    .semantics { contentDescription=if(flipped) tr("Mostrar capa", "Show cover") else tr("Mostrar letra", "Show lyrics") }) {
                                     if(angle <= 90) PlayingArt(cover,Modifier.fillMaxSize(),alternate=song.artwork)
                                     else {
                                         Box(Modifier.padding(horizontal=14.dp)) { lyrics() }
                                         IconButton({ flipped=false },Modifier.align(Alignment.TopEnd)) {
-                                            Icon(Icons.Default.Close,"Voltar à capa")
+                                            Icon(Icons.Default.Close,tr("Voltar à capa", "Back to cover"))
                                         }
                                     }
                                 }
@@ -168,10 +168,10 @@ internal fun Deck(song: Track, playing: Boolean, position: Long, duration: Long,
                                 volume()
                                 Row(Modifier.fillMaxWidth().playerSwipe(up={showQueue=true},down=::back),horizontalArrangement=Arrangement.SpaceEvenly,verticalAlignment=Alignment.CenterVertically) {
                                     TextButton({ radio(); showQueue=true },enabled=enabled) {
-                                        Icon(painterResource(R.drawable.ic_radio),null); Text(" Rádio")
+                                        Icon(painterResource(R.drawable.ic_radio),null); Text(tr(" Rádio", " Radio"))
                                     }
-                                    IconButton(devices) { Icon(painterResource(R.drawable.ic_devices),"Dispositivos",tint=accent) }
-                                    TextButton({showQueue=true}) { Text("Fila") }
+                                    IconButton(devices) { Icon(painterResource(R.drawable.ic_devices),tr("Dispositivos", "Devices"),tint=accent) }
+                                    TextButton({showQueue=true}) { Text(tr("Fila", "Queue")) }
                                 }
                             }
                         } else {
@@ -191,7 +191,7 @@ internal fun Deck(song: Track, playing: Boolean, position: Long, duration: Long,
                         Spacer(Modifier.fillMaxSize().background(Color.Black.copy(.56f)).clickable { options=false })
                         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color(0xFF201B22),RoundedCornerShape(topStart=18.dp,topEnd=18.dp))
                             .navigationBarsPadding().verticalScroll(rememberScrollState()).padding(10.dp)) {
-                            listOf("Minimal","Tabbed","Chill","Beat","Sem visualizador").forEachIndexed { i,label ->
+                            listOf("Minimal","Tabbed","Chill","Beat",tr("Sem visualizador", "No visualizer")).forEachIndexed { i,label ->
                                 if(i==2) HorizontalDivider(Modifier.padding(vertical=8.dp))
                                 val checked = if(i<2) minimal == (i==0) else mode==i-2
                                 Row(Modifier.fillMaxWidth().background(if(checked) Color.White.copy(.15f) else Color.Transparent,RoundedCornerShape(8.dp))
@@ -203,7 +203,7 @@ internal fun Deck(song: Track, playing: Boolean, position: Long, duration: Long,
                                     if(checked) Icon(Icons.Default.Check,null)
                                 }
                             }
-                            if (device!=null && mode==1) Text("Beat requer áudio local. Usando Chill neste dispositivo.",Modifier.padding(10.dp))
+                            if (device!=null && mode==1) Text(tr("Beat requer áudio local. Usando Chill neste dispositivo.", "Beat requires local audio. Using Chill on this device."),Modifier.padding(10.dp))
                         }
                     }
                 }

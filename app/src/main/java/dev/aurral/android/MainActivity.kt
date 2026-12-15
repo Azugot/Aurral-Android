@@ -103,8 +103,8 @@ class MainActivity : ComponentActivity() {
         }
         if (failed) AlertDialog(
             onDismissRequest = { failed = false },
-            title = { Text("Player indisponível") },
-            confirmButton = { TextButton(onClick = { failed = false; attempt++ }) { Text("Tentar de novo") } }
+            title = { Text(tr("Player indisponível", "Player unavailable")) },
+            confirmButton = { TextButton(onClick = { failed = false; attempt++ }) { Text(tr("Tentar de novo", "Try again")) } }
         )
         return player
     }
@@ -129,70 +129,71 @@ private fun Login(screen: Screen, model: LibraryModel) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Image(painterResource(R.drawable.wave), null)
             Spacer(Modifier.width(12.dp))
-            Text("Aurral", fontWeight = FontWeight.Bold, fontSize = 26.sp)
+            Text("Aurral", Modifier.weight(1f), fontWeight = FontWeight.Bold, fontSize = 26.sp)
+            LanguagePicker()
         }
         Spacer(Modifier.height(18.dp))
-        Text(if (server == null) "Conecte seu servidor" else "Entre na sua conta",
+        Text(if (server == null) tr("Conecte seu servidor", "Connect your server") else tr("Entre na sua conta", "Sign in"),
             style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
         if (server == null) {
-            Text("Use o domínio HTTPS ou um IP privado com http:// e a porta do Aurral.",
+            Text(tr("Use o domínio HTTPS ou um IP privado com http:// e a porta do Aurral.", "Use an HTTPS domain or a private IP with http:// and the Aurral port."),
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             OutlinedTextField(address, { address = it }, field, shape = shape,
-                label = { Text("Endereço do servidor") }, placeholder = { Text("https://musica.exemplo.com") },
+                label = { Text(tr("Endereço do servidor", "Server address")) }, placeholder = { Text("https://musica.exemplo.com") },
                 enabled = !screen.busy, singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
             val plain = address.trim().startsWith("http://", ignoreCase = true)
             if (plain) {
-                Text("HTTP não cifra os dados. Use apenas em uma rede privada de confiança.",
+                Text(tr("HTTP não cifra os dados. Use apenas em uma rede privada de confiança.", "HTTP is unencrypted. Only use it on a trusted private network."),
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
                 TextButton({ manual = !manual }, enabled = !screen.busy) {
-                    Text(if (manual) "Voltar ao DNS automático" else "DNS manual (opcional)")
+                    Text(if (manual) tr("Voltar ao DNS automático", "Use automatic DNS") else tr("DNS manual (opcional)", "Manual DNS (optional)"))
                 }
                 if (manual) {
                     OutlinedTextField(routeIp, { routeIp = it }, field, shape = shape,
-                        label = { Text("IPv4 privado do proxy HTTPS") },
-                        supportingText = { Text("Mantenha o domínio acima. Use aqui o IP do proxy que atende esse domínio, sem porta.") },
+                        label = { Text(tr("IPv4 privado do proxy HTTPS", "Private IPv4 of HTTPS proxy")) },
+                        supportingText = { Text(tr("Mantenha o domínio acima. Use aqui o IP do proxy que atende esse domínio, sem porta.", "Keep the domain above. Enter the proxy IP for that domain without a port.")) },
                         enabled = !screen.busy, singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
                 }
             }
             Button({ model.connect(address, if (manual && !plain) routeIp else "") }, field.heightIn(min = 54.dp),
-                enabled = !screen.busy && address.isNotBlank()) { Text("Conectar") }
+                enabled = !screen.busy && address.isNotBlank()) { Text(tr("Conectar", "Connect")) }
         } else {
             Text("${server.url}  ·  ${server.version}", color = MaterialTheme.colorScheme.primary)
             if (!server.url.isHttps) {
-                Text("Conexão sem criptografia. Prefira o pareamento e use somente uma rede de confiança.",
+                Text(tr("Conexão sem criptografia. Prefira o pareamento e use somente uma rede de confiança.", "Unencrypted connection. Use pairing on a trusted network."),
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             server.localUsername?.let {
                 Button(model::localAccess, field.heightIn(min = 54.dp), enabled = !screen.busy) {
-                    Text("Continuar como $it")
+                    Text(tr("Continuar como $it", "Continue as $it"))
                 }
             }
             if (server.pairing && server.password) {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    FilterChip(!pairing, { pairing = false }, { Text("Senha") }, enabled = !screen.busy)
-                    FilterChip(pairing, { pairing = true }, { Text("Pareamento") }, enabled = !screen.busy)
+                    FilterChip(!pairing, { pairing = false }, { Text(tr("Senha", "Password")) }, enabled = !screen.busy)
+                    FilterChip(pairing, { pairing = true }, { Text(tr("Pareamento", "Pairing")) }, enabled = !screen.busy)
                 }
             }
             if (!server.pairing && !server.password) {
-                if (server.localUsername == null) Text("Este servidor exige login externo e não oferece pareamento.")
+                if (server.localUsername == null) Text(tr("Este servidor exige login externo e não oferece pareamento.", "This server requires external sign-in and does not support pairing."))
             } else {
-                if (pairing) Text("Gere um código de uso único no Aurral já conectado.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                else OutlinedTextField(username, { username = it }, field, label = { Text("Usuário") },
+                if (pairing) Text(tr("Gere um código de uso único no Aurral já conectado.", "Generate a one-time code in a signed-in Aurral session."), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                else OutlinedTextField(username, { username = it }, field, label = { Text(tr("Usuário", "Username")) },
                     singleLine = true, enabled = !screen.busy, shape = shape)
                 OutlinedTextField(secret, { secret = it }, field,
-                    label = { Text(if (pairing) "Código de 10 caracteres" else "Senha") },
+                    label = { Text(if (pairing) tr("Código de 10 caracteres", "10-character code") else tr("Senha", "Password")) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                     visualTransformation = if (pairing) VisualTransformation.None else PasswordVisualTransformation(),
                     singleLine = true, enabled = !screen.busy, shape = shape)
                 Button({ model.signIn(username, secret, pairing); secret = "" }, field.heightIn(min = 54.dp),
                     enabled = !screen.busy && secret.isNotBlank() && (pairing || username.isNotBlank())) {
-                    Text(if (pairing) "Parear" else "Entrar")
+                    Text(if (pairing) tr("Parear", "Pair") else tr("Entrar", "Sign in"))
                 }
             }
-            TextButton(model::back, enabled = !screen.busy) { Text("Trocar servidor") }
+            TextButton(model::back, enabled = !screen.busy) { Text(tr("Trocar servidor", "Change server")) }
         }
         if (screen.busy) LinearProgressIndicator(field)
         screen.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }

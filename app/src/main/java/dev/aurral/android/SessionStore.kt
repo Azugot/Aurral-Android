@@ -13,6 +13,11 @@ import javax.crypto.spec.GCMParameterSpec
 import org.json.JSONObject
 
 class Aurral : Application() {
+    override fun onCreate() {
+        super.onCreate()
+        english = getSharedPreferences("appearance", 0).getBoolean("english", false)
+    }
+
     val api = AurralApi()
     internal val downloaded = kotlinx.coroutines.flow.MutableStateFlow<Map<String,java.io.File>>(emptyMap())
     internal val playlistAliases = java.util.concurrent.ConcurrentHashMap<String,String>()

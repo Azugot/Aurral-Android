@@ -9,8 +9,18 @@ data class CardItem(val id: Long, val title: String, val subtitle: String = "", 
         "api/library/${if (artist) "artists" else "albums"}/$id/cover?w=$width"
 }
 
-data class Shelf(val title: String, val albums: List<CardItem>)
-data class Suggestion(val name: String, val reason: String, val image: String, val alternate: String = "")
+data class Shelf(val key: String, val albums: List<CardItem>) {
+    val title get() = when (key) {
+        "newest" -> tr("Adicionados recentemente", "Recently added")
+        "played" -> tr("Ouvidos recentemente", "Recently played")
+        "plays" -> tr("Mais ouvidos", "Most played")
+        else -> tr("Redescubra", "Rediscover")
+    }
+}
+data class Suggestion(val name: String, private val tag: String, val image: String, val alternate: String = "",
+    private val source: String = "") {
+    val reason get() = if (source.isBlank()) tag else tr("Por ouvir $source", "Because you listened to $source")
+}
 data class Release(val title: String, val artist: String, val mbid: String, val artistMbid: String,
     val image: String = "", val owned: Boolean = false) {
     val requestable get() = !owned && listOf(title, artist, mbid, artistMbid).all { it.isNotBlank() }
@@ -66,19 +76,17 @@ suspend fun AurralApi.home(session: Session): List<Shelf> {
     val data = request(session.url.resolve("api/library/home?limit=12")!!, session.token, routeIp = session.routeIp)
     val albums = data.albumCards().associateBy { it.id }
     val rails = data.getJSONObject("rails")
-    return listOf("newest" to "Adicionados recentemente", "played" to "Ouvidos recentemente",
-        "plays" to "Mais ouvidos", "random" to "Redescubra").mapNotNull { (key, title) ->
+    return listOf("newest", "played", "plays", "random").mapNotNull { key ->
         val ids = rails.optJSONArray(key) ?: return@mapNotNull null
         val items = (0 until ids.length()).mapNotNull { albums[ids.optLong(it)] }.distinctBy { it.id }
-        if (items.isEmpty()) null else Shelf(title, items)
+        if (items.isEmpty()) null else Shelf(key, items)
     }
 }
 
 private fun JSONObject.suggestion() = Suggestion(text("name"),
-    text("sourceArtist").takeIf { it.isNotBlank() }?.let { "Por ouvir $it" }
-        ?: optJSONArray("tags")?.optString(0).orEmpty(), text("image").ifBlank { text("imageUrl") },
+    optJSONArray("tags")?.optString(0).orEmpty(), text("image").ifBlank { text("imageUrl") },
     listOf("id", "mbid", "artistMbid", "navigateTo").map { text(it) }.firstOrNull { Regex(MBID).matches(it) }
-        ?.let { "api/artists/$it/image?w=400" }.orEmpty())
+        ?.let { "api/artists/$it/image?w=400" }.orEmpty(), text("sourceArtist"))
 
 suspend fun AurralApi.discovery(session: Session): List<Suggestion> {
     val data = request(session.url.resolve("api/discover?limit=16")!!, session.token, routeIp = session.routeIp)
@@ -130,6 +138,6 @@ suspend fun AurralApi.requestAlbum(session: Session, release: Release): Boolean 
     val body = JSONObject().put("albumMbid", release.mbid).put("albumName", release.title)
         .put("artistMbid", release.artistMbid).put("artistName", release.artist)
     val response = request(session.url.resolve("api/library/albums/request")!!, session.token, body, session.routeIp)
-    if (!response.optBoolean("success")) throw java.io.IOException("Pedido recusado")
+    if (!response.optBoolean("success")) throw java.io.IOException(tr("Pedido recusado", "Request declined"))
     return response.optBoolean("queued")
 }

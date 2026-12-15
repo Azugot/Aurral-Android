@@ -59,7 +59,7 @@ internal fun remoteCommand(target: String, id: String, action: String, value: Do
         "seek" -> command.put("position", requireNotNull(value).coerceAtLeast(0.0))
         "set_volume" -> command.put("volume", requireNotNull(value).coerceIn(0.0,1.0))
         "toggle_play_pause","previous","next","toggle_shuffle","toggle_repeat","toggle_mute" -> Unit
-        else -> error("Ação inválida")
+        else -> error(tr("Ação inválida", "Invalid action"))
     }
     return JSONObject().put("type","player_command").put("requestId",id).put("targetClientId",target)
         .put("command",command).toString()
@@ -107,12 +107,12 @@ internal fun RemotePanel(session: Session, player: Player?, route: RemoteRoute, 
         val id = UUID.randomUUID().toString()
         val message = JSONObject().put("type","player_command").put("requestId",id)
             .put("targetClientId",target).put("command",payload).toString()
-        if (message.toByteArray().size > 131072 || (payload.optJSONArray("tracks")?.length() ?: 0) > 1000) { error = "A fila é grande demais para transferir."; return }
+        if (message.toByteArray().size > 131072 || (payload.optJSONArray("tracks")?.length() ?: 0) > 1000) { error = tr("A fila é grande demais para transferir.", "Queue too large to transfer."); return }
         if (payload.text("type") == "transfer_in") player?.pause()
         pending = id
         actionSent = payload.text("type")
         error = ""
-        if (socket?.send(message) != true) { pending = ""; error = "Sem conexão com o dispositivo." }
+        if (socket?.send(message) != true) { pending = ""; error = tr("Sem conexão com o dispositivo.", "Device disconnected.") }
     }
     fun command(action: String, value: Double? = null) {
         if (target.isNotEmpty()) send(JSONObject(remoteCommand(target,"temp",action,value)).getJSONObject("command"))
@@ -120,7 +120,7 @@ internal fun RemotePanel(session: Session, player: Player?, route: RemoteRoute, 
     SideEffect {
         route.openPicker = { minimized = false; picker = true }
         route.submit = { payload ->
-            if (pending.isEmpty()) send(payload) else error = "Aguarde o comando anterior."
+            if (pending.isEmpty()) send(payload) else error = tr("Aguarde o comando anterior.", "Wait for the previous command.")
         }
     }
     DisposableEffect(route,player) {
@@ -170,7 +170,7 @@ internal fun RemotePanel(session: Session, player: Player?, route: RemoteRoute, 
                             devices = msg.objects("devices").filter { it.text("clientId") != msg.text("selfClientId") }
                             if (target.isNotBlank() && devices.orEmpty().none { it.text("clientId") == target }) {
                                 select("")
-                                error = "Dispositivo desconectado."
+                                error = tr("Dispositivo desconectado.", "Device disconnected.")
                             } else if (initial && reconnect.isNotBlank() && target == reconnect) {
                                 socket?.send(JSONObject().put("type","player_attach").put("targetClientId",target).toString())
                             }
@@ -190,7 +190,7 @@ internal fun RemotePanel(session: Session, player: Player?, route: RemoteRoute, 
                         }
                         "player_detached" -> if (msg.text("targetClientId") == target) {
                             select("")
-                            error = "O dispositivo deixou de responder."
+                            error = tr("O dispositivo deixou de responder.", "Device stopped responding.")
                         }
                         "player_command_result" -> if (msg.text("requestId") == pending && pending.isNotEmpty()) {
                             pending = ""
@@ -201,7 +201,7 @@ internal fun RemotePanel(session: Session, player: Player?, route: RemoteRoute, 
                                         switching = null
                                         handoff.stage(msg.getJSONObject("snapshot"),session)
                                         send(JSONObject().put("type","pause"))
-                                    } catch (_: Exception) { error = "Fila incompatível. Verifique a reprodução no outro aparelho." }
+                                    } catch (_: Exception) { error = tr("Fila incompatível. Verifique a reprodução no outro aparelho.", "Incompatible queue. Check playback on the other device.") }
                                     "pause" -> {
                                         val next = switching
                                         switching = null
@@ -215,12 +215,12 @@ internal fun RemotePanel(session: Session, player: Player?, route: RemoteRoute, 
                                             dismiss()
                                         } catch (_: Exception) {
                                             route.selected = true
-                                            error = "Não foi possível importar a fila."
+                                            error = tr("Não foi possível importar a fila.", "Could not import the queue.")
                                         }
                                     }
                                 }
                             } else error = if (msg.optBoolean("autoplayBlocked"))
-                                "Inicie a primeira música no outro dispositivo." else "O dispositivo recusou o comando."
+                                tr("Inicie a primeira música no outro dispositivo.", "Start a song on the other device first.") else tr("O dispositivo recusou o comando.", "Device rejected the command.")
                         }
                         "player_state_request" -> if (allowed) receiver?.publish(true)
                         "player_command" -> if (receiver != null && allowed && (!route.selected ||
@@ -240,14 +240,14 @@ internal fun RemotePanel(session: Session, player: Player?, route: RemoteRoute, 
             pending = ""
             minimized = false
             devices = null
-            error = "Conexão encerrada. Confira o WebSocket do servidor."
+            error = tr("Conexão encerrada. Confira o WebSocket do servidor.", "Connection closed. Check the server WebSocket.")
         }
     }
     LaunchedEffect(pending, target, cycle, devices == null, state == null) {
         delay(8000)
         if (pending.isNotEmpty() || devices == null || (target.isNotEmpty() && state == null)) {
             pending = ""
-            if (error.isEmpty()) error = "Sem resposta. Confira o outro dispositivo."
+            if (error.isEmpty()) error = tr("Sem resposta. Confira o outro dispositivo.", "No response. Check the other device.")
         }
     }
     fun switchTo(id: String) {
@@ -264,14 +264,14 @@ internal fun RemotePanel(session: Session, player: Player?, route: RemoteRoute, 
     if (minimized && selected != null && now == null && error.isBlank()) {
         TextButton({ minimized = false; picker = true },Modifier.fillMaxWidth()) {
             Icon(painterResource(R.drawable.ic_devices),null)
-            Text("Controlando " + selected.text("name") + " · Escolha uma faixa")
+            Text(tr("Controlando ", "Controlling ") + selected.text("name") + tr(" · Escolha uma faixa", " · Choose a track"))
         }
         return
     }
     if (minimized && selected != null && now != null && error.isBlank()) {
         Row(Modifier.fillMaxWidth().playerSwipe(up={minimized=false}).clickable { minimized = false }.padding(start = 12.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            IconButton({ minimized = false; picker = true }) { Icon(painterResource(R.drawable.ic_devices),"Dispositivos",tint = androidx.compose.ui.graphics.Color(0xFF83C85E)) }
+            IconButton({ minimized = false; picker = true }) { Icon(painterResource(R.drawable.ic_devices),tr("Dispositivos", "Devices"),tint = androidx.compose.ui.graphics.Color(0xFF83C85E)) }
             Column(Modifier.weight(1f).padding(start = 12.dp)) {
                 ItemTitle(now.text("title"),selected.text("name") + " · " + now.text("artist"))
             }
@@ -279,7 +279,7 @@ internal fun RemotePanel(session: Session, player: Player?, route: RemoteRoute, 
             IconButton({ command("toggle_play_pause") },enabled = pending.isEmpty()) {
                 PlaybackIcon(active.optBoolean("isPlaying"),Modifier.size(24.dp),true)
             }
-            IconButton({ command("next") },enabled = pending.isEmpty()) { Icon(painterResource(R.drawable.ic_next),"Próxima no dispositivo") }
+            IconButton({ command("next") },enabled = pending.isEmpty()) { Icon(painterResource(R.drawable.ic_next),tr("Próxima no dispositivo", "Next on device")) }
         }
         return
     }
@@ -294,9 +294,9 @@ internal fun RemotePanel(session: Session, player: Player?, route: RemoteRoute, 
     }
     if (transfer.isNotEmpty()) {
         AlertDialog(onDismissRequest = { transfer = "" },
-            title = { Text("Mover reprodução?") },
-            text = { Text(if (transfer == "out") "Substituir a fila no dispositivo selecionado e continuar lá."
-                else "Substituir a fila deste celular e continuar aqui.") },
+            title = { Text(tr("Mover reprodução?", "Move playback?")) },
+            text = { Text(if (transfer == "out") tr("Substituir a fila no dispositivo selecionado e continuar lá.", "Replace the selected device’s queue and continue there.")
+                else tr("Substituir a fila deste celular e continuar aqui.", "Replace this phone’s queue and continue here.")) },
             confirmButton = { Button({
                 if (transfer == "out") {
                     try {
@@ -304,10 +304,10 @@ internal fun RemotePanel(session: Session, player: Player?, route: RemoteRoute, 
                         val snapshot = requireNotNull(player).exportQueue(session)
                         if (target != destination) select(destination)
                         send(JSONObject().put("type","transfer_in").put("snapshot",snapshot.put("autoplay",wasPlaying)))
-                    } catch (_: Exception) { error = "Confira o dispositivo e o conteúdo da fila." }
+                    } catch (_: Exception) { error = tr("Confira o dispositivo e o conteúdo da fila.", "Check the device and queue contents.") }
                 } else send(JSONObject().put("type","export_snapshot"))
                 transfer = ""
-            }) { Text("Mover") } }, dismissButton = { TextButton({ transfer = "" }) { Text("Cancelar") } })
+            }) { Text(tr("Mover", "Move")) } }, dismissButton = { TextButton({ transfer = "" }) { Text(tr("Cancelar", "Cancel")) } })
         return
     }
     val dark = MaterialTheme.colorScheme.isDark
@@ -317,43 +317,43 @@ internal fun RemotePanel(session: Session, player: Player?, route: RemoteRoute, 
         Column(Modifier.fillMaxSize(),horizontalAlignment = Alignment.CenterHorizontally) {
             Spacer(Modifier.fillMaxWidth().weight(1f).clickable(
                 interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                indication = null,onClickLabel = "Fechar dispositivos",onClick = hide))
+                indication = null,onClickLabel = tr("Fechar dispositivos", "Close devices"),onClick = hide))
             CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
                 Column(panel.playerSwipe(down=hide).widthIn(max = 640.dp).fillMaxWidth().statusBarsPadding()
                     .background(if (dark) Color(0xFF1B1C26) else MaterialTheme.colorScheme.surface,
                         RoundedCornerShape(topStart = 18.dp,topEnd = 18.dp))
                     .navigationBarsPadding().verticalScroll(rememberScrollState()).padding(8.dp)) {
                     if (pending.isNotEmpty() || (devices == null && error.isBlank())) LinearProgressIndicator(Modifier.fillMaxWidth())
-                    DeviceOption("Este dispositivo","Aurral no Android",target.isEmpty(),pending.isEmpty()) {
+                    DeviceOption(tr("Este dispositivo", "This device"),tr("Aurral no Android", "Aurral on Android"),target.isEmpty(),pending.isEmpty()) {
                         exit { if (target.isEmpty()) dismiss() else switchTo("") }
                     }
                     if (error.isNotBlank()) {
                         Text(error,Modifier.padding(horizontal = 12.dp),color = MaterialTheme.colorScheme.error)
-                        TextButton({ cycle++ }) { Text("Reconectar") }
-                        if (target.isNotEmpty()) TextButton({ select(""); dismiss() }) { Text("Desconectar sem iniciar áudio local") }
+                        TextButton({ cycle++ }) { Text(tr("Reconectar", "Reconnect")) }
+                        if (target.isNotEmpty()) TextButton({ select(""); dismiss() }) { Text(tr("Desconectar sem iniciar áudio local", "Disconnect without starting local playback")) }
                     }
-                    if (devices?.isEmpty() == true) Text("Abra o Aurral em outro dispositivo com a mesma conta.",Modifier.padding(12.dp))
+                    if (devices?.isEmpty() == true) Text(tr("Abra o Aurral em outro dispositivo com a mesma conta.", "Open Aurral on another device with the same account."),Modifier.padding(12.dp))
                     devices.orEmpty().forEach { d ->
                         val id = d.text("clientId")
                         val name = d.text("name")
                         val title = d.text("trackTitle")
-                        val status = if (title.isBlank()) "Sem reprodução" else
-                            (if (d.optBoolean("isPlaying")) "Tocando" else "Pausado") + " · " + title
+                        val status = if (title.isBlank()) tr("Sem reprodução", "No playback") else
+                            (if (d.optBoolean("isPlaying")) tr("Tocando", "Playing") else tr("Pausado", "Paused")) + " · " + title
                         DeviceOption(name,status,target == id,pending.isEmpty()) {
                             exit { if (target == id) collapse() else switchTo(id) }
                         }
                         if (player != null && player.mediaItemCount > 0 && (target.isEmpty() || target == id)) {
-                            DeviceOption("Mover reprodução para $name","Substituir fila e mover",false,pending.isEmpty(),true) {
+                            DeviceOption(tr("Mover reprodução para $name", "Move playback to $name"),tr("Substituir fila e mover", "Replace queue and move"),false,pending.isEmpty(),true) {
                                 destination = id
                                 transfer = "out"
                             }
                         }
                     }
-                    if (target.isNotEmpty() && state == null && error.isBlank()) Text("Conectando ao player…",Modifier.padding(12.dp))
-                    if (now != null && player != null) DeviceOption("Trazer reprodução para cá","Substituir a fila deste celular",
+                    if (target.isNotEmpty() && state == null && error.isBlank()) Text(tr("Conectando ao player…", "Connecting to player…"),Modifier.padding(12.dp))
+                    if (now != null && player != null) DeviceOption(tr("Trazer reprodução para cá", "Bring playback here"),tr("Substituir a fila deste celular", "Replace this phone’s queue"),
                         false,pending.isEmpty(),true) { transfer = "in" }
                     if (target.isNotEmpty() && now == null && state != null)
-                        TextButton(hide) { Text("Escolher uma faixa") }
+                        TextButton(hide) { Text(tr("Escolher uma faixa", "Choose a track")) }
                 }
             }
         }
@@ -375,6 +375,6 @@ private fun DeviceOption(title: String, detail: String, active: Boolean, enabled
             Text(detail,style = MaterialTheme.typography.bodySmall,color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,overflow = TextOverflow.Ellipsis)
         }
-        if (active) Icon(Icons.Default.Check,"Selecionado",Modifier.size(19.dp),tint = green)
+        if (active) Icon(Icons.Default.Check,tr("Selecionado", "Selected"),Modifier.size(19.dp),tint = green)
     }
 }

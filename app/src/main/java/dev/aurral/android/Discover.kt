@@ -24,7 +24,7 @@ private fun LazyListScope.albumRail(title: String, cards: List<CardItem>, model:
         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             items(cards, key = { it.id }) { album ->
                 Column(Modifier.width(148.dp).clickable { model.open(album) }) {
-                    Cover(album.image(360), Modifier.size(148.dp), album.artist || title == "Adicionados recentemente")
+                    Cover(album.image(360), Modifier.size(148.dp), album.artist || title == tr("Adicionados recentemente", "Recently added"))
                     Spacer(Modifier.height(8.dp))
                     ItemTitle(album.title, album.subtitle)
                 }
@@ -52,29 +52,29 @@ private fun LazyListScope.artists(title: String, items: List<Suggestion>, model:
 
 internal fun LazyListScope.discoveryRows(screen: Screen, model: LibraryModel, mode: Int) {
     item {
-        Text("Descobrir", Modifier.padding(start = 16.dp, top = 18.dp, bottom = 6.dp),
+        Text(tr("Descobrir", "Discover"), Modifier.padding(start = 16.dp, top = 18.dp, bottom = 6.dp),
             fontSize = 28.sp, fontWeight = FontWeight.Bold)
     }
     val rails = when (mode) {
         1 -> emptyList()
-        2 -> screen.shelves.filter { it.title == "Adicionados recentemente" || it.title == "Ouvidos recentemente" }
-        3 -> screen.shelves.filter { it.title == "Mais ouvidos" }
+        2 -> screen.shelves.filter { it.key == "newest" || it.key == "played" }
+        3 -> screen.shelves.filter { it.key == "plays" }
         else -> screen.shelves
     }
     rails.firstOrNull()?.let { albumRail(it.title, it.albums, model) }
-    if (mode <= 1) artists("Artistas para descobrir", screen.picks, model)
+    if (mode <= 1) artists(tr("Artistas para descobrir", "Artists to discover"), screen.picks, model)
     rails.drop(1).forEach { albumRail(it.title, it.albums, model) }
     if (mode > 0 && rails.isEmpty() && (mode != 1 || screen.picks.isEmpty()) && !screen.busy && screen.error == null)
-        item { Text("Ainda não há sugestões nesta seção.", Modifier.padding(16.dp)) }
+        item { Text(tr("Ainda não há sugestões nesta seção.", "No suggestions here yet."), Modifier.padding(16.dp)) }
 }
 
 internal fun LazyListScope.catalogRows(
     screen: Screen, model: LibraryModel, pending: Set<String>, requested: Set<String>, confirm: (Release) -> Unit
 ) {
-    albumRail("Álbuns da biblioteca", screen.local.albums, model)
-    albumRail("Artistas da biblioteca", screen.local.artists, model)
-    artists("Artistas do catálogo", screen.catalog.names, model)
-    if (screen.catalog.releases.isNotEmpty()) heading("Álbuns do catálogo")
+    albumRail(tr("Álbuns da biblioteca", "Library albums"), screen.local.albums, model)
+    albumRail(tr("Artistas da biblioteca", "Library artists"), screen.local.artists, model)
+    artists(tr("Artistas do catálogo", "Catalog artists"), screen.catalog.names, model)
+    if (screen.catalog.releases.isNotEmpty()) heading(tr("Álbuns do catálogo", "Catalog albums"))
     items(screen.catalog.releases) { album ->
         val sent = album.mbid in requested
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
@@ -82,14 +82,14 @@ internal fun LazyListScope.catalogRows(
             Cover(album.image, Modifier.size(56.dp))
             Column(Modifier.weight(1f)) { ItemTitle(album.title, album.artist) }
             when {
-                sent -> SmallText("Solicitado")
+                sent -> SmallText(tr("Solicitado", "Requested"))
                 album.owned -> TextButton({ model.findAlbum(album.title) }) {
-                    Text("Na biblioteca")
+                    Text(tr("Na biblioteca", "In library"))
                 }
                 album.requestable -> FilledTonalButton({ confirm(album) }, enabled = album.mbid !in pending) {
-                    Text(if (album.mbid in pending) "Enviando…" else "Solicitar")
+                    Text(if (album.mbid in pending) tr("Enviando…", "Sending…") else tr("Solicitar", "Request"))
                 }
-                else -> SmallText("Sem edição")
+                else -> SmallText(tr("Sem edição", "No edition"))
             }
         }
     }

@@ -151,7 +151,7 @@ internal class RemoteReceiver(private val session: Session, private val player: 
                 }
             }
         }.isSuccess
-        if (!ok) reply.put("error","Comando indisponível")
+        if (!ok) reply.put("error",tr("Comando indisponível", "Command unavailable"))
         socket?.send(reply.put("ok",ok).toString())
         publish(false)
     }

@@ -36,7 +36,7 @@ internal fun Screen.tiles(filter: Int, alphabetical: Boolean): List<DownloadTile
     }
     if (filter == 0 || filter == 3) tracks.forEach { song ->
         if (filter == 3 || song.key !in included)
-            results.add(DownloadTile("t:"+song.key,song.title,"Faixa",listOf(song),savedDates[song.key] ?: 0))
+            results.add(DownloadTile("t:"+song.key,song.title,tr("Faixa", "Track"),listOf(song),savedDates[song.key] ?: 0))
     }
     return if (alphabetical) results.sortedBy { it.title.lowercase() } else results.sortedByDescending { it.added }
 }
@@ -64,7 +64,7 @@ internal fun Downloads(screen: Screen, open: (Int) -> Unit, play: (List<Track>,I
     var grid by remember { mutableStateOf(prefs.getBoolean("grid",true)) }
     var alphabetical by remember { mutableStateOf(prefs.getBoolean("alphabetical",false)) }
     var filter by rememberSaveable { mutableIntStateOf(0) }
-    val tiles = remember(screen,filter,alphabetical) { screen.tiles(filter,alphabetical) }
+    val tiles = remember(screen,filter,alphabetical,english) { screen.tiles(filter,alphabetical) }
     val songs = remember(tiles) { tiles.filter { it.group < 0 }.map { it.songs.first() } }
     val dark = MaterialTheme.colorScheme.isDark
     val green = if (dark) Color(0xFF91DC9E) else Color(0xFF17683D)
@@ -72,7 +72,7 @@ internal fun Downloads(screen: Screen, open: (Int) -> Unit, play: (List<Track>,I
     LaunchedEffect(filter,screen.query,alphabetical) { scroll.scrollToItem(0) }
     Column {
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp),horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("Todas","Playlists","Álbuns","Faixas").forEachIndexed { index,text ->
+            listOf(tr("Todas", "All"),"Playlists",tr("Álbuns", "Albums"),tr("Faixas", "Tracks")).forEachIndexed { index,text ->
                 FilterChip(filter == index,{ filter = index },{ Text(text) },shape = RoundedCornerShape(24.dp),
                     colors = FilterChipDefaults.filterChipColors(selectedContainerColor = green,
                         selectedLabelColor = if (dark) Color(0xFF102F1C) else Color.White))
@@ -82,18 +82,18 @@ internal fun Downloads(screen: Screen, open: (Int) -> Unit, play: (List<Track>,I
             TextButton({
                 alphabetical = !alphabetical
                 prefs.edit().putBoolean("alphabetical",alphabetical).apply()
-            }) { Text(if (alphabetical) "↕  Nome" else "↕  Recentes",fontWeight = FontWeight.Bold) }
+            }) { Text(if (alphabetical) tr("↕  Nome", "↕  Name") else tr("↕  Recentes", "↕  Recent"),fontWeight = FontWeight.Bold) }
             Spacer(Modifier.weight(1f))
             Text(android.text.format.Formatter.formatShortFileSize(context,screen.bytes),style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             IconButton({ grid = !grid; prefs.edit().putBoolean("grid",grid).apply() }) {
-                if (grid) Icon(Icons.AutoMirrored.Filled.List,"Exibir lista")
-                else Icon(painterResource(R.drawable.ic_grid),"Exibir grade")
+                if (grid) Icon(Icons.AutoMirrored.Filled.List,tr("Exibir lista", "List view"))
+                else Icon(painterResource(R.drawable.ic_grid),tr("Exibir grade", "Grid view"))
             }
         }
         if (screen.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-        else if (tiles.isEmpty()) Text(if (screen.bytes == 0L) "Use o menu de uma faixa e toque em Salvar offline."
-            else "Nenhum resultado neste filtro.",Modifier.padding(16.dp))
+        else if (tiles.isEmpty()) Text(if (screen.bytes == 0L) tr("Use o menu de uma faixa e toque em Salvar offline.", "Open a track menu and tap Save offline.")
+            else tr("Nenhum resultado neste filtro.", "No matches for this filter."),Modifier.padding(16.dp))
         else LazyVerticalGrid(if (grid) GridCells.Adaptive(100.dp) else GridCells.Fixed(1),state = scroll,
             contentPadding = PaddingValues(start = 14.dp,end = 14.dp,bottom = 20.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -108,7 +108,7 @@ internal fun Downloads(screen: Screen, open: (Int) -> Unit, play: (List<Track>,I
                         fontWeight = FontWeight.SemiBold,fontSize = if (grid) 14.sp else 16.sp,lineHeight = 18.sp)
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(painterResource(R.drawable.ic_download),null,Modifier.size(14.dp),tint = green)
-                        val sub = if (tile.kind == "Playlist") tile.songs.size.toString() + if (tile.songs.size == 1) " faixa" else " faixas" else track.artist
+                        val sub = if (tile.kind == "Playlist") tile.songs.size.toString() + if (tile.songs.size == 1) tr(" faixa", " track") else tr(" faixas", " tracks") else track.artist
                         Text(tile.kind+" · "+sub,Modifier.padding(start = 4.dp),maxLines = 1,
                             overflow = TextOverflow.Ellipsis,fontSize = 12.sp,color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
@@ -116,15 +116,15 @@ internal fun Downloads(screen: Screen, open: (Int) -> Unit, play: (List<Track>,I
                 val options = @Composable {
                     Box {
                         IconButton({ menu = true }) {
-                            Icon(Icons.Default.MoreVert,"Opções de "+track.title,Modifier.size(24.dp)
+                            Icon(Icons.Default.MoreVert,tr("Opções de ", "Options for ")+track.title,Modifier.size(24.dp)
                                 .background(if (grid) Color(0xA6000000) else Color.Transparent,RoundedCornerShape(12.dp)),
                                 tint = if (grid) Color.White else LocalContentColor.current)
                         }
                         DropdownMenu(menu,{ menu = false }) {
-                            DropdownMenuItem({ Text("Tocar a seguir") },{ menu = false; enqueue(track,true) })
-                            DropdownMenuItem({ Text("Adicionar à fila") },{ menu = false; enqueue(track,false) })
-                            if (track.job == null) DropdownMenuItem({ Text("Adicionar à playlist") },{ menu = false; add(track) })
-                            DropdownMenuItem({ Text("Remover do aparelho") },{ menu = false; remove(track) })
+                            DropdownMenuItem({ Text(tr("Tocar a seguir", "Play next")) },{ menu = false; enqueue(track,true) })
+                            DropdownMenuItem({ Text(tr("Adicionar à fila", "Add to queue")) },{ menu = false; enqueue(track,false) })
+                            if (track.job == null) DropdownMenuItem({ Text(tr("Adicionar à playlist", "Add to playlist")) },{ menu = false; add(track) })
+                            DropdownMenuItem({ Text(tr("Remover do aparelho", "Remove from device")) },{ menu = false; remove(track) })
                         }
                     }
                 }

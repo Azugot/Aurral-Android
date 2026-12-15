@@ -11,8 +11,9 @@ private const val EOS = MediaCodec.BUFFER_FLAG_END_OF_STREAM
 private const val AAC = MediaFormat.MIMETYPE_AUDIO_AAC
 
 // Keep the original path valid until the complete replacement has been decoded.
-internal enum class Skip(val label: String) {
-    SMALL("já compactadas"), SPACE("sem espaço"), CODEC("formato ou codec"), CHECK("verificação")
+internal enum class Skip(private val translate: () -> String) {
+    SMALL({ tr("já compactadas", "already compressed") }), SPACE({ tr("sem espaço", "out of space") }), CODEC({ tr("formato ou codec", "format or codec") }), CHECK({ tr("verificação", "verification") });
+    val label get() = translate()
 }
 
 internal suspend fun compactAudio(file: File, kbps: Int = 96, skipped: (Skip) -> Unit = {}): Long = withContext(Dispatchers.IO) {

@@ -60,7 +60,7 @@ internal fun Lava(path: String, mode: Int, playing: Boolean, local: Boolean) {
         }
     }
     val tint = animateColorAsState(colors.first,tween(850),label="Lava")
-    val shade = animateColorAsState(colors.second,tween(850),label="Fundo")
+    val shade = animateColorAsState(colors.second,tween(850),label=tr("Fundo", "Background"))
     val field = remember { LiquidField() }
     Canvas(Modifier.fillMaxSize().background(Color.Black)) {
         val image = field.render(time.floatValue,pulse.floatValue,tint.value,shade.value,size.width/size.height)

@@ -70,7 +70,7 @@ internal class Offline(root: File, private val session: Session) {
                         ensureActive()
                         val count = input.read(buf)
                         if (count < 0) break
-                        if (audio.length() % (4 * 1024 * 1024) < count && folder.usableSpace < 32L * 1024 * 1024) throw IOException("Espaço insuficiente")
+                        if (audio.length() % (4 * 1024 * 1024) < count && folder.usableSpace < 32L * 1024 * 1024) throw IOException(tr("Espaço insuficiente", "Insufficient space"))
                         output.write(buf,0,count)
                     }
                 }
@@ -153,8 +153,8 @@ internal fun releaseKind(type: String,count: Int,playlist: Boolean) = when {
     playlist || type.equals("playlist",true) -> "Playlist"
     type.equals("single",true) -> "Single"
     type.equals("ep",true) -> "EP"
-    type.isNotBlank() -> "Álbum"
+    type.isNotBlank() -> tr("Álbum", "Album")
     count == 1 -> "Single"
     count in 2..6 -> "EP"
-    else -> "Álbum"
+    else -> tr("Álbum", "Album")
 }

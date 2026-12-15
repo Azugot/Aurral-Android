@@ -67,17 +67,17 @@ fun NowPlaying(player: Player, remote: () -> Unit = {}) {
     }
     val item = state.item ?: return
     val title = item.mediaMetadata.title?.toString().orEmpty()
-    val artist = if (state.failed) "Falha ao tocar. Tente de novo." else item.mediaMetadata.artist?.toString().orEmpty()
+    val artist = if (state.failed) tr("Falha ao tocar. Tente de novo.", "Playback failed. Try again.") else item.mediaMetadata.artist?.toString().orEmpty()
     Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surface) {
-        Column(Modifier.playerSwipe(up={expanded=true}).clickable(onClickLabel = "Expandir player") { expanded = true }) {
+        Column(Modifier.playerSwipe(up={expanded=true}).clickable(onClickLabel = tr("Expandir player", "Expand player")) { expanded = true }) {
             if (!expanded) Progress(player, state, false)
             Row(Modifier.padding(start = 10.dp, end = 2.dp, top = 5.dp, bottom = 2.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 PlayingArt(item.song().cover, Modifier.size(42.dp))
                 androidx.compose.animation.Crossfade(title to artist,Modifier.weight(1f).padding(start=10.dp),
-                    label="Faixa atual") { (name,byline) -> Column { ItemTitle(name,byline) } }
+                    label=tr("Faixa atual", "Current track")) { (name,byline) -> Column { ItemTitle(name,byline) } }
                 DownloadMark(item.song())
-                IconButton(remote) { Icon(painterResource(R.drawable.ic_devices), "Dispositivos") }
+                IconButton(remote) { Icon(painterResource(R.drawable.ic_devices), tr("Dispositivos", "Devices")) }
                 PlayButton(player, state, false)
                 Next(player, state)
             }
@@ -137,7 +137,7 @@ private fun PlayButton(player: Player, state: Transport, large: Boolean) {
 @Composable
 private fun Next(player: Player, state: Transport) {
     IconButton({ player.seekToNextMediaItem() }, enabled = state.next) {
-        Icon(painterResource(R.drawable.ic_next), "Próxima", Modifier.size(28.dp))
+        Icon(painterResource(R.drawable.ic_next), tr("Próxima", "Next"), Modifier.size(28.dp))
     }
 }
 
@@ -150,17 +150,17 @@ private fun Queue(player: Player, state: Transport, revision: Int, modifier: Mod
     LazyColumn(modifier.fillMaxWidth()) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("A seguir",Modifier.weight(1f),fontWeight=FontWeight.Bold,fontSize=20.sp)
+                Text(tr("A seguir", "Up next"),Modifier.weight(1f),fontWeight=FontWeight.Bold,fontSize=20.sp)
                 if(upcoming.isNotEmpty()) TextButton({
                     upcoming.map { it.first }.sortedDescending().forEach { if(it<player.mediaItemCount) player.removeMediaItem(it) }
-                }) { Text("Limpar próximas") }
+                }) { Text(tr("Limpar próximas", "Clear upcoming")) }
             }
-            if(upcoming.isEmpty()) Text("Use Tocar a seguir ou Adicionar à fila no menu de uma faixa.",Modifier.padding(vertical=12.dp))
+            if(upcoming.isEmpty()) Text(tr("Use Tocar a seguir ou Adicionar à fila no menu de uma faixa.", "Choose Play next or Add to queue from a track menu."),Modifier.padding(vertical=12.dp))
         }
         items(upcoming.size) { i ->
             val (index,entry) = upcoming[i]
             if(entry.automatic && upcoming.getOrNull(i-1)?.second?.automatic != true)
-                Text("Sugestões do Aurral",Modifier.padding(vertical=12.dp),fontWeight=FontWeight.Bold)
+                Text(tr("Sugestões do Aurral", "Aurral suggestions"),Modifier.padding(vertical=12.dp),fontWeight=FontWeight.Bold)
             Row(Modifier.fillMaxWidth().padding(vertical=6.dp),verticalAlignment=Alignment.CenterVertically) {
                 Cover(entry.song().cover,Modifier.size(42.dp))
                 DownloadMark(entry.song())
@@ -170,9 +170,9 @@ private fun Queue(player: Player, state: Transport, revision: Int, modifier: Mod
                     player.play()
                 }.padding(10.dp)) { ItemTitle(entry.song().title,entry.song().artist) }
                 if(i>0 && !state.shuffle) IconButton({player.moveMediaItem(index,index-1)}) {
-                    Icon(Icons.Default.KeyboardArrowUp,"Subir na fila")
+                    Icon(Icons.Default.KeyboardArrowUp,tr("Subir na fila", "Move up"))
                 }
-                IconButton({player.removeMediaItem(index)}) { Icon(Icons.Default.Close,"Remover da fila") }
+                IconButton({player.removeMediaItem(index)}) { Icon(Icons.Default.Close,tr("Remover da fila", "Remove from queue")) }
             }
         }
     }
@@ -199,14 +199,14 @@ private fun Progress(player: Player, state: Transport, expanded: Boolean) {
     val fraction = (position.toFloat() / state.duration.coerceAtLeast(1)).coerceIn(0f, 1f)
     if (expanded) {
         Slider(fraction, { dragging = true; position = (it * state.duration).toLong() },
-            modifier = Modifier.semantics { contentDescription = "Posição da música" },
+            modifier = Modifier.semantics { contentDescription = tr("Posição da música", "Track position") },
             enabled = state.seekable && state.duration > 0, onValueChangeFinished = {
                 player.seekTo(position)
                 dragging = false
             })
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             SmallText(timeLabel(position))
-            if (state.buffering) SmallText("Carregando…")
+            if (state.buffering) SmallText(tr("Carregando…", "Loading…"))
             SmallText(if (state.duration > 0) timeLabel(state.duration) else "—")
         }
     } else {

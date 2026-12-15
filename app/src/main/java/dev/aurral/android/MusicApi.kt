@@ -21,11 +21,13 @@ data class ListContents(val playable: List<Track>, val unavailable: Int)
 data class JobRow(val title: String, val artist: String, val status: String, val label: String,
     val detail: String, val job: String, val canReview: Boolean, val canCancel: Boolean)
 data class JobPage(val rows: List<JobRow>, val paused: Boolean, val total: Int, val hasNext: Boolean)
-enum class Decision(val path: String, val label: String) {
-    APPROVE("approve", "Aprovar"), DENY("deny", "Rejeitar"), CANCEL("cancel", "Cancelar download")
+enum class Decision(val path: String, private val translate: () -> String) {
+    APPROVE("approve", { tr("Aprovar", "Approve") }), DENY("deny", { tr("Rejeitar", "Reject") }), CANCEL("cancel", { tr("Cancelar download", "Cancel download") });
+    val label get() = translate()
 }
-enum class Feed(val label: String) {
-    QUEUE("Fila"), REVIEW("Revisão"), HISTORY("Downloads"), PLAYS("Ouvidas")
+enum class Feed(private val translate: () -> String) {
+    QUEUE({ tr("Fila", "Queue") }), REVIEW({ tr("Revisão", "Review") }), HISTORY({ "Downloads" }), PLAYS({ tr("Ouvidas", "Listening history") });
+    val label get() = translate()
 }
 data class Listen(val title: String, val artist: String, val time: Long)
 data class Verse(val time: Long?, val value: String)
@@ -87,13 +89,13 @@ private fun JSONObject.row(): JobRow {
     val status = text("status")
     val job = text("jobId").takeIf { it != "." && it != ".." && '/' !in it && '\\' !in it }.orEmpty()
     val label = when (status) {
-        "pending", "queued" -> "Na fila"
-        "blocked" -> "Revisão necessária"
-        "processing" -> if (text("statusLabel").contains("search", true)) "Buscando" else "Em andamento"
-        "downloading" -> "Baixando"
-        "completed", "done", "available" -> "Concluído"
-        "failed" -> "Falha"
-        "cancelled", "canceled" -> "Cancelado"
+        "pending", "queued" -> tr("Na fila", "Queued")
+        "blocked" -> tr("Revisão necessária", "Needs review")
+        "processing" -> if (text("statusLabel").contains("search", true)) tr("Buscando", "Searching") else tr("Em andamento", "In progress")
+        "downloading" -> tr("Baixando", "Downloading")
+        "completed", "done", "available" -> tr("Concluído", "Completed")
+        "failed" -> tr("Falha", "Failed")
+        "cancelled", "canceled" -> tr("Cancelado", "Canceled")
         else -> text("statusLabel").ifBlank { status }
     }
     val details = listOf(text("progressLabel"), text("qualityLabel"), text("sourceSummary"),

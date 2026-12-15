@@ -24,7 +24,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-enum class Tab(val title: String) { DISCOVER("Descobrir"), LIBRARY("Biblioteca"), ACTIVITY("Atividade"), SEARCH("Buscar") }
+enum class Tab(private val translate: () -> String) { DISCOVER({ tr("Descobrir", "Discover") }), LIBRARY({ tr("Biblioteca", "Library") }), ACTIVITY({ tr("Atividade", "Activity") }), SEARCH({ tr("Buscar", "Search") });
+    val title get() = translate()
+}
 
 data class Screen(
     val server: Server? = null,
@@ -53,28 +55,28 @@ data class Screen(
 )
 
 fun message(error: Exception): String = when (error) {
-    is InvalidAddress -> "Informe o endereço do servidor, sem usuário, senha ou parâmetros."
-    is InvalidCode -> "O código de pareamento deve ter 10 caracteres."
-    is PublicHttp -> "Use HTTPS para domínios e endereços públicos. HTTP só é aceito com IP privado."
-    is InvalidRoute -> "Para o DNS manual, informe um domínio HTTPS e o IPv4 privado do proxy, sem porta."
-    is Incompatible -> "Servidor incompatível. Use o Aurral com API v2."
+    is InvalidAddress -> tr("Informe o endereço do servidor, sem usuário, senha ou parâmetros.", "Enter the server address without credentials or query parameters.")
+    is InvalidCode -> tr("O código de pareamento deve ter 10 caracteres.", "Pairing codes must have 10 characters.")
+    is PublicHttp -> tr("Use HTTPS para domínios e endereços públicos. HTTP só é aceito com IP privado.", "Use HTTPS for domains and public addresses. HTTP requires a private IP.")
+    is InvalidRoute -> tr("Para o DNS manual, informe um domínio HTTPS e o IPv4 privado do proxy, sem porta.", "For manual DNS, enter an HTTPS domain and the private IPv4 address of the proxy without a port.")
+    is Incompatible -> tr("Servidor incompatível. Use o Aurral com API v2.", "Incompatible server. Use Aurral with API v2.")
     is HttpError -> when (error.status) {
-        401 -> "Credenciais inválidas ou código expirado."
-        403 -> "Acesso negado. Confira suas permissões ou use o pareamento."
-        429 -> "Muitas tentativas. Aguarde antes de tentar novamente."
-        in 300..399 -> "Use o endereço HTTPS final, sem redirecionamento."
-        else -> "O servidor respondeu com erro ${error.status}."
+        401 -> tr("Credenciais inválidas ou código expirado.", "Invalid credentials or expired code.")
+        403 -> tr("Acesso negado. Confira suas permissões ou use o pareamento.", "Access denied. Check permissions or use pairing.")
+        429 -> tr("Muitas tentativas. Aguarde antes de tentar novamente.", "Too many attempts. Wait and try again.")
+        in 300..399 -> tr("Use o endereço HTTPS final, sem redirecionamento.", "Enter the final HTTPS address without redirects.")
+        else -> tr("O servidor respondeu com erro ${error.status}.", "The server returned error ${error.status}.")
     }
-    is UnknownHostException -> "O Android não resolveu o domínio. Confira o DNS da VPN ou informe o IP do proxy em DNS manual."
-    is NoRouteToHostException -> "Sem rota até o servidor. Confira o Wi-Fi e se a VPN inclui o Aurral."
-    is ConnectException -> "Não foi possível abrir a conexão. Confira o IP, a porta e o acesso pela VPN."
-    is SSLPeerUnverifiedException -> "O certificado HTTPS não corresponde ao domínio informado."
-    is SSLException -> "Falha no HTTPS. Confira o protocolo, a porta e a autoridade do certificado no Android."
-    is JSONException -> "A resposta não é a esperada da API do Aurral. Verifique o endereço e o proxy."
-    is SocketTimeoutException -> "O servidor demorou para responder."
-    is IOException -> "Conexão interrompida (${error.javaClass.simpleName}). Confira a rede e o proxy."
-    is IllegalArgumentException -> "Confira os dados informados."
-    else -> "Não foi possível concluir a operação. Tente novamente."
+    is UnknownHostException -> tr("O Android não resolveu o domínio. Confira o DNS da VPN ou informe o IP do proxy em DNS manual.", "Android could not resolve the domain. Check VPN DNS or enter the proxy IP under Manual DNS.")
+    is NoRouteToHostException -> tr("Sem rota até o servidor. Confira o Wi-Fi e se a VPN inclui o Aurral.", "No route to server. Check Wi-Fi and VPN settings for Aurral.")
+    is ConnectException -> tr("Não foi possível abrir a conexão. Confira o IP, a porta e o acesso pela VPN.", "Connection failed. Check the IP, port and VPN access.")
+    is SSLPeerUnverifiedException -> tr("O certificado HTTPS não corresponde ao domínio informado.", "The certificate does not match the domain.")
+    is SSLException -> tr("Falha no HTTPS. Confira o protocolo, a porta e a autoridade do certificado no Android.", "HTTPS failed. Check protocol, port and trusted certificates on Android.")
+    is JSONException -> tr("A resposta não é a esperada da API do Aurral. Verifique o endereço e o proxy.", "Unexpected Aurral API response. Check the address and proxy.")
+    is SocketTimeoutException -> tr("O servidor demorou para responder.", "Server response timed out.")
+    is IOException -> tr("Conexão interrompida (${error.javaClass.simpleName}). Confira a rede e o proxy.", "Connection interrupted (${error.javaClass.simpleName}). Check your network and proxy.")
+    is IllegalArgumentException -> tr("Confira os dados informados.", "Check your input.")
+    else -> tr("Não foi possível concluir a operação. Tente novamente.", "Could not complete the operation. Try again.")
 }
 
 class LibraryModel(application: Application) : AndroidViewModel(application) {
@@ -169,7 +171,7 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
             val ok = try { reachable(session) } catch (_: HttpError) { false }
             if (app.session === session) {
                 setOffline(!ok)
-                if (ok) show(fresh(Tab.LIBRARY)) else notices.send("Servidor ainda indisponível.")
+                if (ok) show(fresh(Tab.LIBRARY)) else notices.send(tr("Servidor ainda indisponível.", "Server still unavailable."))
             }
         }
     }
@@ -205,7 +207,7 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
                 if (disconnected.value) {
                     state.value = Screen(session = session, kind = "offline")
                     load()
-                    notices.send("Servidor indisponível. Mostrando músicas offline.")
+                    notices.send(tr("Servidor indisponível. Mostrando músicas offline.", "Server unavailable. Showing offline music."))
                     return@perform
                 }
                 load()
@@ -226,7 +228,7 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
                     clearNavigation()
                     synchronized(app) { app.session = null }
                     withContext(Dispatchers.IO) { store.clear() }
-                    state.value = Screen(error = "Sessão expirada. Conecte-se de novo.")
+                    state.value = Screen(error = tr("Sessão expirada. Conecte-se de novo.", "Session expired. Sign in again."))
                 } else state.value = state.value.copy(busy = false, error = message(error))
             }
         }
@@ -238,7 +240,7 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
             app.api.bootstrap(base, routeIp.trim().ifEmpty { null })
         } catch (error: HttpError) {
             if (error.status !in listOf(401, 403, 404)) throw error
-            state.value = Screen(error = "A API de conexão respondeu HTTP ${error.status}. Confira o endereço e as regras do proxy.")
+            state.value = Screen(error = tr("A API de conexão respondeu HTTP ${error.status}. Confira o endereço e as regras do proxy.", "Connection API returned HTTP ${error.status}. Check the address and proxy rules."))
             return@perform
         }
         state.value = Screen(server = server)
@@ -392,7 +394,7 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
                 state.value = current.copy(shelves = rails)
                 val results = picks.await()
                 state.value = state.value.copy(busy = false, picks = results.orEmpty(),
-                    error = if (results == null) "Recomendações indisponíveis." else null)
+                    error = if (results == null) tr("Recomendações indisponíveis.", "Recommendations unavailable.") else null)
             }
         }
         if (current.parent == null && current.tab == Tab.SEARCH) {
@@ -409,9 +411,9 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
                 state.value = state.value.copy(
                     busy = false, catalog = catalog, tracks = (local.tracks + catalog.tracks).distinctBy { it.id },
                     error = when {
-                        local.unavailable && catalog.unavailable -> "Não foi possível pesquisar. Verifique a conexão."
-                        local.unavailable -> "Pesquisa na biblioteca indisponível."
-                        catalog.unavailable -> "Catálogo externo indisponível."
+                        local.unavailable && catalog.unavailable -> tr("Não foi possível pesquisar. Verifique a conexão.", "Search failed. Check your connection.")
+                        local.unavailable -> tr("Pesquisa na biblioteca indisponível.", "Library search unavailable.")
+                        catalog.unavailable -> tr("Catálogo externo indisponível.", "External catalog unavailable.")
                         else -> null
                     })
             }
@@ -497,11 +499,11 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
                     withContext(kotlinx.coroutines.NonCancellable) { updateGroups(session) }
                     if (tabs[Tab.LIBRARY]?.kind == "offline") tabs.remove(Tab.LIBRARY)
                     if (state.value.kind == "offline") refresh()
-                    notices.send(if (remove) "Cópia local removida." else "Disponível offline · " + track.title)
+                    notices.send(if (remove) tr("Cópia local removida.", "Local copy removed.") else tr("Disponível offline · ", "Available offline · ") + track.title)
                 }
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
-                if (app.session === session) notices.send("Falha ao salvar ou remover. Confira a conexão e o espaço livre.")
+                if (app.session === session) notices.send(tr("Falha ao salvar ou remover. Confira a conexão e o espaço livre.", "Could not save or remove. Check connection and free space."))
             } finally {
                 if (app.session === session) {
                     sending.value -= key
@@ -533,7 +535,7 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
     fun compressDownloads() {
         val session = app.session ?: return
         if (batch?.isActive == true || downloads.isNotEmpty()) {
-            notices.trySend("Aguarde os downloads em andamento.")
+            notices.trySend(tr("Aguarde os downloads em andamento.", "Wait for current downloads to finish."))
             return
         }
         batch = viewModelScope.launch {
@@ -545,7 +547,7 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
             try {
                 val songs = withContext(Dispatchers.IO) { files.list() }
                 songs.forEachIndexed { i, (song, _) ->
-                    progress.value = "Compactando · ${i+1} de ${songs.size} · ${song.title}"
+                    progress.value = tr("Compactando · ${i+1} de ${songs.size} · ${song.title}", "Compressing · ${i+1} of ${songs.size} · ${song.title}")
                     val bytes = files.compress(song,kbps) { skipped[it] = (skipped[it] ?: 0) + 1 }
                     if (bytes > 0) {
                         savedBytes += bytes
@@ -553,7 +555,7 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
                 val space = android.text.format.Formatter.formatShortFileSize(app,savedBytes)
-                compressionReport.value = (listOf("Compactadas $changed de ${songs.size} · $space liberados") +
+                compressionReport.value = (listOf(tr("Compactadas $changed de ${songs.size} · $space liberados", "Compressed $changed of ${songs.size} · $space freed")) +
                     skipped.map { (why,n) -> "$n · ${why.label}" }).joinToString("\n")
             } finally {
                 if (app.session === session) {
@@ -573,16 +575,16 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
         val assets = app.api.assets
         batch = viewModelScope.launch {
             try {
-                progress.value = "Removendo cópia local…"
+                progress.value = tr("Removendo cópia local…", "Removing local copy…")
                 withContext(Dispatchers.IO) {
                     val files = Offline(app.noBackupFilesDir,session)
                     val removed = files.removeGroup(key)
                     val others = files.list().map { it.first }
                     removed.forEach { assets?.unpin(it,others) }
                 }
-                notices.send("Download removido. Faixas compartilhadas foram mantidas.")
+                notices.send(tr("Download removido. Faixas compartilhadas foram mantidas.", "Download removed. Shared tracks were kept."))
             } catch (e: CancellationException) { throw e }
-            catch (_: Exception) { notices.send("Falha ao remover a coleção.") }
+            catch (_: Exception) { notices.send(tr("Falha ao remover a coleção.", "Could not remove the collection.")) }
             finally {
                 if (app.session === session) {
                     progress.value = ""
@@ -604,7 +606,7 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
         batch = viewModelScope.launch {
             try {
                 val kbps = downloadQuality
-                progress.value = "Preparando " + title
+                progress.value = tr("Preparando ", "Preparing ") + title
                 val songs = page.tracks.toMutableList()
                 var next = page.next
                 while (next != null && page.parent != null) {
@@ -616,7 +618,7 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
                 withContext(Dispatchers.IO) { files.saveGroup(id,title,songs,page.parent?.releaseType.orEmpty()) }
                 var failed = page.unavailable
                 unique.forEachIndexed { i, song ->
-                    progress.value = "$title · ${i+1} de ${unique.size}"
+                    progress.value = tr("$title · ${i+1} de ${unique.size}", "$title · ${i+1} of ${unique.size}")
                     slots.acquire()
                     try {
                         files.download(app.api,session,song,kbps)
@@ -627,7 +629,7 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
                     catch (_: Exception) { failed++ }
                     finally { slots.release() }
                 }
-                notices.send(if (failed == 0) "Disponível offline · $title" else "$title · $failed indisponíveis. Tente baixar novamente.")
+                notices.send(if (failed == 0) tr("Disponível offline · $title", "Available offline · $title") else tr("$title · $failed indisponíveis. Tente baixar novamente.", "$title · $failed unavailable. Try downloading again."))
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) { notices.send(message(e)) }
             finally {
@@ -659,7 +661,7 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
         submit(release.mbid) { session ->
             val queued = app.api.requestAlbum(session, release)
             if (app.session === session) sent.value += release.mbid
-            if (queued) "Álbum adicionado à fila do servidor." else "Pedido salvo no servidor, sem download na fila."
+            if (queued) tr("Álbum adicionado à fila do servidor.", "Album added to server queue.") else tr("Pedido salvo no servidor, sem download na fila.", "Request saved without queuing a download.")
         }
     }
 }

@@ -70,14 +70,14 @@ internal fun Appearance(changeTheme: () -> Unit, select: (PlayerStyle) -> Unit, 
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.safeDrawingPadding()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(close) { Icon(Icons.AutoMirrored.Filled.ArrowBack,"Voltar") }
-                    Text("Personalização",style = MaterialTheme.typography.titleLarge,fontWeight = FontWeight.Bold)
+                    IconButton(close) { Icon(Icons.AutoMirrored.Filled.ArrowBack,tr("Voltar", "Back")) }
+                    Text(tr("Personalização", "Appearance"),style = MaterialTheme.typography.titleLarge,fontWeight = FontWeight.Bold)
                 }
                 Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("Tema do aplicativo",style = MaterialTheme.typography.titleMedium)
+                    Text(tr("Tema do aplicativo", "App theme"),style = MaterialTheme.typography.titleMedium)
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        listOf("Claro","Escuro","OLED").forEachIndexed { i,name ->
+                        listOf(tr("Claro", "Light"),tr("Escuro", "Dark"),"OLED").forEachIndexed { i,name ->
                             val checked = when { light -> i==0; tints.oled -> i==2; else -> i==1 }
                             FilterChip(checked,{
                                 if (light != (i == 0)) changeTheme()
@@ -91,7 +91,7 @@ internal fun Appearance(changeTheme: () -> Unit, select: (PlayerStyle) -> Unit, 
                         }
                     }
                     ColorOptions(tints)
-                    Text("Fundo da tela de reprodução",style = MaterialTheme.typography.titleMedium)
+                    Text(tr("Fundo da tela de reprodução", "Player background"),style = MaterialTheme.typography.titleMedium)
                     PlayerStyle.entries.chunked(3).forEach { row ->
                         Row(Modifier.fillMaxWidth(),horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             row.forEach { style ->
@@ -119,7 +119,7 @@ internal fun Appearance(changeTheme: () -> Unit, select: (PlayerStyle) -> Unit, 
                             }
                         }
                     }
-                    Text("As cores acompanham a capa da música nos dois players.",style = MaterialTheme.typography.bodySmall,
+                    Text(tr("As cores acompanham a capa da música nos dois players.", "Both players use colors from the cover art."),style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.height(12.dp))
                 }

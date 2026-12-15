@@ -129,23 +129,23 @@ internal fun PlaylistEditor(session: Session, list: MusicList?, close: () -> Uni
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.safeDrawingPadding().imePadding().padding(horizontal = 16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(dismiss) { Icon(Icons.Default.Close, "Fechar") }
-                    Text(list?.name ?: "Nova playlist", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, maxLines = 1)
+                    IconButton(dismiss) { Icon(Icons.Default.Close, tr("Fechar", "Close")) }
+                    Text(list?.name ?: tr("Nova playlist", "New playlist"), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, maxLines = 1)
                 }
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                if (list != null) SectionTabs(listOf("Faixas", "Adicionar", "Ajustes"), tab) { tab = it }
+                if (list != null) SectionTabs(listOf(tr("Faixas", "Tracks"), tr("Adicionar", "Add"), tr("Ajustes", "Settings")), tab) { tab = it }
                 if (list == null || tab == 2) Column(Modifier.verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (owner) {
                         OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), singleLine = true,
-                            label = { Text("Nome da playlist") })
+                            label = { Text(tr("Nome da playlist", "Playlist name")) })
                         Button({
                             val body = JSONObject().put("name", name.trim())
                             if (list == null) edit("POST", data = body.put("tracks", JSONArray()).put("downloadMissing", false))
                             else edit("PUT", data = body)
                         }, enabled = !busy && name.isNotBlank() && name.trim() != list?.name) {
-                            Text(if (list == null) "Criar playlist" else "Renomear")
+                            Text(if (list == null) tr("Criar playlist", "Create playlist") else tr("Renomear", "Rename"))
                         }
                     }
                     if (list != null) {
@@ -156,64 +156,64 @@ internal fun PlaylistEditor(session: Session, list: MusicList?, close: () -> Uni
                                     Switch(checked, { edit("PUT", key, JSONObject().put("enabled", it)) }, enabled = !busy)
                                 }
                             }
-                            setting("Histórico de reprodução", "record-history", list.history)
-                            setting("Mostrar disponibilidade", "track-availability", list.availability)
+                            setting(tr("Histórico de reprodução", "Listening history"), "record-history", list.history)
+                            setting(tr("Mostrar disponibilidade", "Show availability"), "track-availability", list.availability)
                             if (list.synced) {
-                                TextButton({ edit("POST", "sync", JSONObject()) }) { Text("Sincronizar agora") }
+                                TextButton({ edit("POST", "sync", JSONObject()) }) { Text(tr("Sincronizar agora", "Sync now")) }
                                 Row {
                                     for (hours in listOf(6,12,24)) TextButton({
                                         edit("PUT", data = JSONObject().put("importSource", JSONObject()
                                             .put("syncIntervalHours", hours).put("syncEnabled", true)))
                                     }) { Text("$hours h") }
                                 }
-                                TextButton({ prompt = EditPrompt("Parar sincronização?") {
+                                TextButton({ prompt = EditPrompt(tr("Parar sincronização?", "Stop syncing?")) {
                                     edit("PUT", data = JSONObject().put("importSource", JSONObject.NULL))
-                                } }) { Text("Parar sincronização") }
+                                } }) { Text(tr("Parar sincronização", "Stop syncing")) }
                             }
                             HorizontalDivider()
-                            Text("Capa da playlist", style = MaterialTheme.typography.titleMedium)
-                            TextButton({ upload.launch("image/*") }, enabled = !busy) { Text("Escolher imagem · 8 MB") }
+                            Text(tr("Capa da playlist", "Playlist cover"), style = MaterialTheme.typography.titleMedium)
+                            TextButton({ upload.launch("image/*") }, enabled = !busy) { Text(tr("Escolher imagem · 8 MB", "Choose image · 8 MB")) }
                             Row {
-                                TextButton({ edit("POST", "artwork/generate", JSONObject().put("style","artist")) }) { Text("Gerar capa") }
-                                TextButton({ edit("POST", "artwork/restore", JSONObject()) }) { Text("Restaurar") }
-                                TextButton({ prompt = EditPrompt("Remover capa?") { edit("DELETE", "artwork") } }) { Text("Remover") }
+                                TextButton({ edit("POST", "artwork/generate", JSONObject().put("style","artist")) }) { Text(tr("Gerar capa", "Generate cover")) }
+                                TextButton({ edit("POST", "artwork/restore", JSONObject()) }) { Text(tr("Restaurar", "Restore")) }
+                                TextButton({ prompt = EditPrompt(tr("Remover capa?", "Remove cover?")) { edit("DELETE", "artwork") } }) { Text(tr("Remover", "Remove")) }
                             }
                             HorizontalDivider()
-                            OutlinedTextField(username, { username = it }, label = { Text("Nome de usuário") }, singleLine = true)
+                            OutlinedTextField(username, { username = it }, label = { Text(tr("Nome de usuário", "Username")) }, singleLine = true)
                             TextButton({ edit("POST", "members", JSONObject().put("username", username.trim())) },
-                                enabled = !busy && username.isNotBlank() && !list.synced) { Text("Adicionar colaborador") }
+                                enabled = !busy && username.isNotBlank() && !list.synced) { Text(tr("Adicionar colaborador", "Add collaborator")) }
                         }
                         list.members.forEach { (id, user) ->
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(user, Modifier.weight(1f))
                                 if (owner || id == userId) TextButton({
-                                    prompt = EditPrompt("Remover $user?") { edit("DELETE", "members/$id", removed = id == userId) }
-                                }) { Text(if (id == userId) "Sair da playlist" else "Remover") }
+                                    prompt = EditPrompt(tr("Remover $user?", "Remove $user?")) { edit("DELETE", "members/$id", removed = id == userId) }
+                                }) { Text(if (id == userId) tr("Sair da playlist", "Leave playlist") else tr("Remover", "Remove")) }
                             }
                         }
-                        if (owner) TextButton({ prompt = EditPrompt("Excluir playlist? Os arquivos serão mantidos.") {
+                        if (owner) TextButton({ prompt = EditPrompt(tr("Excluir playlist? Os arquivos serão mantidos.", "Delete playlist? Files will be kept.")) {
                             edit("DELETE", removed = true)
-                        } }) { Text("Excluir playlist", color = MaterialTheme.colorScheme.error) }
+                        } }) { Text(tr("Excluir playlist", "Delete playlist"), color = MaterialTheme.colorScheme.error) }
                     }
                 } else if (list.synced) {
-                    Text("Playlist sincronizada. Pare a sincronização nos ajustes para editar.")
+                    Text(tr("Playlist sincronizada. Pare a sincronização nos ajustes para editar.", "Synced playlist. Stop syncing in settings to edit tracks."))
                 } else if (tab == 1) {
                     OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), singleLine = true,
-                        label = { Text("Pesquisar na biblioteca") })
+                        label = { Text(tr("Pesquisar na biblioteca", "Search library")) })
                     if (query.isBlank()) TextButton({ execute {
                         val recs = url.withId("recommendations").newBuilder().addQueryParameter("refresh","1").build()
                         recommendations = api.request(recs, session.token, routeIp = session.routeIp).objects("tracks")
-                    } }) { Text("Sugestões do Aurral") }
-                    if (results?.isEmpty() == true || (query.isBlank() && recommendations?.isEmpty() == true)) Text("Nenhuma faixa encontrada.")
+                    } }) { Text(tr("Sugestões do Aurral", "Aurral suggestions")) }
+                    if (results?.isEmpty() == true || (query.isBlank() && recommendations?.isEmpty() == true)) Text(tr("Nenhuma faixa encontrada.", "No tracks found."))
                     LazyColumn {
                         if (query.isBlank()) items(recommendations.orEmpty()) { rec ->
                             ListItem(headlineContent = { Text(rec.text("trackName")) },
                                 supportingContent = { Text(rec.text("artistName")) },
                                 trailingContent = { IconButton({
-                                    prompt = EditPrompt("Adicionar à playlist") {
+                                    prompt = EditPrompt(tr("Adicionar à playlist", "Add to playlist")) {
                                         edit("POST", "tracks", JSONObject().put("tracks", JSONArray().put(rec)))
                                     }
-                                }, enabled = !busy) { Icon(Icons.Default.Add, "Adicionar") } })
+                                }, enabled = !busy) { Icon(Icons.Default.Add, tr("Adicionar", "Add")) } })
                         }
                         items(results.orEmpty()) { track ->
                             ListItem(headlineContent = { Text(track.title) }, supportingContent = { Text(track.artist) },
@@ -221,21 +221,21 @@ internal fun PlaylistEditor(session: Session, list: MusicList?, close: () -> Uni
                                     api.addTrack(session, track, list)
                                     delay(600)
                                     done(list, false)
-                                } }, enabled = !busy) { Icon(Icons.Default.Add, "Adicionar") } })
+                                } }, enabled = !busy) { Icon(Icons.Default.Add, tr("Adicionar", "Add")) } })
                         }
                     }
                 } else {
                     val rows = jobs.orEmpty()
                     if (jobs == null && error == null) LinearProgressIndicator()
-                    if (jobs?.isEmpty() == true) Text("Adicione faixas da biblioteca.")
+                    if (jobs?.isEmpty() == true) Text(tr("Adicione faixas da biblioteca.", "Add tracks from your library."))
                     if (selected.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(selected.size.toString(), Modifier.weight(1f))
                         val body = JSONObject().put("jobIds", JSONArray(selected.toList()))
-                        TextButton({ execute { targets = api.lists(session).filter { !it.flow && !it.synced && it.id != list.id } } }) { Text("Mover") }
-                        TextButton({ prompt = EditPrompt("Remover da playlist?") {
+                        TextButton({ execute { targets = api.lists(session).filter { !it.flow && !it.synced && it.id != list.id } } }) { Text(tr("Mover", "Move")) }
+                        TextButton({ prompt = EditPrompt(tr("Remover da playlist?", "Remove from playlist?")) {
                             if (selected.size == 1) edit("DELETE", "tracks/" + selected.first())
                             else edit("POST", "track-removals", body)
-                        } }) { Text("Remover") }
+                        } }) { Text(tr("Remover", "Remove")) }
                     }
                     LazyColumn {
                         itemsIndexed(rows) { index, row ->
@@ -253,10 +253,10 @@ internal fun PlaylistEditor(session: Session, list: MusicList?, close: () -> Uni
                                         row.text("artistName").ifBlank { row.text("artist") })
                                     if (row.text("status") != "done") TextButton({
                                         edit("POST", "tracks/$id/research", JSONObject())
-                                    }) { Text("Buscar novamente") }
+                                    }) { Text(tr("Buscar novamente", "Search again")) }
                                 }
-                                IconButton({ move(index - 1) }, enabled = !busy && index > 0) { Icon(Icons.Default.KeyboardArrowUp, "Subir") }
-                                IconButton({ move(index + 1) }, enabled = !busy && index < rows.lastIndex) { Icon(Icons.Default.KeyboardArrowDown, "Descer") }
+                                IconButton({ move(index - 1) }, enabled = !busy && index > 0) { Icon(Icons.Default.KeyboardArrowUp, tr("Subir", "Move up")) }
+                                IconButton({ move(index + 1) }, enabled = !busy && index < rows.lastIndex) { Icon(Icons.Default.KeyboardArrowDown, tr("Descer", "Move down")) }
                             }
                         }
                     }
@@ -264,25 +264,25 @@ internal fun PlaylistEditor(session: Session, list: MusicList?, close: () -> Uni
             }
         }
         targets?.let { options ->
-            AlertDialog({ targets = null }, title = { Text("Mover para") }, text = {
+            AlertDialog({ targets = null }, title = { Text(tr("Mover para", "Move to")) }, text = {
                 LazyColumn {
-                    if (options.isEmpty()) item { Text("Nenhuma outra playlist disponível.") }
+                    if (options.isEmpty()) item { Text(tr("Nenhuma outra playlist disponível.", "No other playlists available.")) }
                     items(options) { target ->
                         TextButton({
                             targets = null
-                            prompt = EditPrompt("Mover para ${target.name}?") {
+                            prompt = EditPrompt(tr("Mover para ${target.name}?", "Move to ${target.name}?")) {
                                 edit("POST", "track-moves", JSONObject().put("jobIds", JSONArray(selected.toList()))
                                     .put("target", JSONObject().put("playlistId", target.id)))
                             }
                         }) { Text(target.name) }
                     }
                 }
-            }, confirmButton = { TextButton({ targets = null }) { Text("Voltar") } })
+            }, confirmButton = { TextButton({ targets = null }) { Text(tr("Voltar", "Back")) } })
         }
         prompt?.let { action ->
             AlertDialog({ prompt = null }, title = { Text(action.label) },
-                confirmButton = { Button({ prompt = null; action.run() }) { Text("Confirmar") } },
-                dismissButton = { TextButton({ prompt = null }) { Text("Cancelar") } })
+                confirmButton = { Button({ prompt = null; action.run() }) { Text(tr("Confirmar", "Confirm")) } },
+                dismissButton = { TextButton({ prompt = null }) { Text(tr("Cancelar", "Cancel")) } })
         }
     }
 }

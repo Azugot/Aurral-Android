@@ -74,14 +74,15 @@ internal class RadioEngine(private val app: Aurral,private val player: Player): 
         val count = player.mediaItemCount
         val excluded = if (auto) (0 until count).map { player.getMediaItemAt(it).song().id.toString() }
             else listOf(current.song().id.toString())
-        message.value = if (auto) "" else "Preparando rádio…"
+        val preparing = tr("Preparando rádio…", "Starting radio…")
+        message.value = if (auto) "" else preparing
         fetch = scope.launch {
             var success = false
             try {
                 val results = app.api.radio(session,seed ?: current.song().seed(),excluded)
                 if (app.session !== session || current != player.currentMediaItem || index != player.currentMediaItemIndex ||
                     count != player.mediaItemCount || (auto && (!enabled.value || player.hasNextMediaItem()))) return@launch
-                if (results.isEmpty()) { message.value = "Sem novas recomendações."; return@launch }
+                if (results.isEmpty()) { message.value = tr("Sem novas recomendações.", "No new recommendations."); return@launch }
                 val items = results.map { it.copy(automatic=auto).media(session.url) }
                 if (!auto) {
                     player.shuffleModeEnabled = false
@@ -98,9 +99,9 @@ internal class RadioEngine(private val app: Aurral,private val player: Player): 
                 message.value = ""
                 success = true
             } catch (e: CancellationException) { throw e }
-            catch (_: Exception) { message.value = "Rádio indisponível. Confira a conexão." }
+            catch (_: Exception) { message.value = tr("Rádio indisponível. Confira a conexão.", "Radio unavailable. Check your connection.") }
             finally {
-                if (message.value == "Preparando rádio…") message.value = ""
+                if (message.value == preparing) message.value = ""
                 done?.invoke(success)
             }
         }

@@ -51,7 +51,7 @@ internal fun RemotePlaying(data: JSONObject, name: String, anchor: Long, enabled
         when(data.text("repeatMode")) { "one" -> 1; "all" -> 2; else -> 0 },enabled,name,data.optBoolean("autoplayEnabled"),
         {send(JSONObject().put("type","set_autoplay").put("enabled",it))},minimize,devices,
         {command("seek",it/1000.0)},{command(it)},{
-            val payload=JSONObject().put("type","start_radio").put("seed",song.seed()).put("label",("Rádio · "+song.title).take(200))
+            val payload=JSONObject().put("type","start_radio").put("seed",song.seed()).put("label",(tr("Rádio · ", "Radio · ")+song.title).take(200))
             if (song.id>0 && song.albumId>0 || song.job!=null) payload.put("first",song.remoteRow(session))
             send(payload)
         },volume = {
@@ -59,7 +59,7 @@ internal fun RemotePlaying(data: JSONObject, name: String, anchor: Long, enabled
                 var volume by remember { mutableStateOf<Float?>(null) }
                 val muted = data.optBoolean("muted")
                 IconButton({command("toggle_mute")},enabled=enabled) {
-                    Icon(painterResource(R.drawable.ic_volume),if(muted) "Ativar som" else "Silenciar",tint=if(muted) Color.Gray else LocalContentColor.current)
+                    Icon(painterResource(R.drawable.ic_volume),if(muted) tr("Ativar som", "Unmute") else tr("Silenciar", "Mute"),tint=if(muted) Color.Gray else LocalContentColor.current)
                 }
                 Slider(volume ?: data.optDouble("volume",0.0).toFloat(),{volume=it},enabled=enabled,
                     onValueChangeFinished={ volume?.let { command("set_volume",it.toDouble()) }; volume=null })
@@ -76,8 +76,8 @@ private fun RemoteQueue(data: JSONObject, enabled: Boolean, modifier: Modifier, 
     fun edit(type: String) = JSONObject().put("type",type).put("revision",data.optLong("revision"))
     LazyColumn(modifier.fillMaxWidth()) {
         item {
-            if (upcoming.isEmpty()) Text("Sem próximas faixas disponíveis.",Modifier.padding(vertical = 24.dp))
-            else TextButton({ send(edit("clear_upcoming")) },enabled = enabled) { Text("Limpar próximas") }
+            if (upcoming.isEmpty()) Text(tr("Sem próximas faixas disponíveis.", "No more tracks available."),Modifier.padding(vertical = 24.dp))
+            else TextButton({ send(edit("clear_upcoming")) },enabled = enabled) { Text(tr("Limpar próximas", "Clear upcoming")) }
         }
         items(upcoming.size) { i ->
             val row = upcoming[i]
@@ -91,9 +91,9 @@ private fun RemoteQueue(data: JSONObject, enabled: Boolean, modifier: Modifier, 
                     val ids = upcoming.map { it.text("entryId") }.toMutableList()
                     ids.add(i-1,ids.removeAt(i))
                     send(edit("reorder_upcoming").put("entryIds",JSONArray(ids)))
-                },enabled = enabled) { Icon(Icons.Default.KeyboardArrowUp,"Subir na fila") }
+                },enabled = enabled) { Icon(Icons.Default.KeyboardArrowUp,tr("Subir na fila", "Move up")) }
                 IconButton({ send(edit("remove_entry").put("entryId",row.text("entryId"))) },enabled = enabled) {
-                    Icon(Icons.Default.Close,"Remover da fila remota")
+                    Icon(Icons.Default.Close,tr("Remover da fila remota", "Remove from remote queue"))
                 }
             }
         }

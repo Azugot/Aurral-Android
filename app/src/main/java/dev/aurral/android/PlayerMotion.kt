@@ -21,7 +21,7 @@ internal val LocalDownloads = compositionLocalOf { emptySet<String>() }
 internal fun DownloadMark(song: Track) {
     val keys = LocalDownloads.current
     if (song.key in keys || (song.id > 0 && song.id.toString() in keys)) {
-        Icon(painterResource(R.drawable.ic_download),"Disponível neste aparelho",
+        Icon(painterResource(R.drawable.ic_download),tr("Disponível neste aparelho", "Available on this device"),
             Modifier.padding(end=5.dp).size(18.dp),tint=MaterialTheme.colorScheme.primary)
     }
 }
@@ -31,15 +31,15 @@ internal fun PlaybackIcon(playing: Boolean, modifier: Modifier, remote: Boolean 
     AnimatedContent(playing,transitionSpec = {
         (fadeIn(tween(145)) + scaleIn(tween(185),.55f)) togetherWith
             (fadeOut(tween(105)) + scaleOut(tween(120),.65f))
-    },label="Reprodução") { active ->
-        if (active) Icon(painterResource(R.drawable.ic_pause),if (remote) "Pausar remoto" else "Pausar",modifier)
-        else Icon(Icons.Default.PlayArrow,if (remote) "Tocar remoto" else "Reproduzir",modifier)
+    },label=tr("Reprodução", "Playback")) { active ->
+        if (active) Icon(painterResource(R.drawable.ic_pause),if (remote) tr("Pausar remoto", "Pause remotely") else tr("Pausar", "Pause"),modifier)
+        else Icon(Icons.Default.PlayArrow,if (remote) tr("Tocar remoto", "Play remotely") else tr("Reproduzir", "Play"),modifier)
     }
 }
 
 @Composable
 internal fun PlayingArt(path: String, modifier: Modifier, alternate: String = "") {
-    Crossfade(path to alternate,modifier,tween(340),label="Capa atual") { (src,backup) ->
+    Crossfade(path to alternate,modifier,tween(340),label=tr("Capa atual", "Current cover")) { (src,backup) ->
         Cover(src,Modifier.fillMaxSize(),alternate=backup)
     }
 }

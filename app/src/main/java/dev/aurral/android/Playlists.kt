@@ -24,8 +24,8 @@ internal fun PlaylistRow(list: MusicList, open: () -> Unit) {
         Column(Modifier.weight(1f)) {
             ItemTitle(list.name, buildList {
                 add(if (list.flow) "Flow" else "Playlist")
-                if (list.synced) add("Sincronizada")
-                list.size?.let { add(if (it == 1) "1 faixa" else "$it faixas") }
+                if (list.synced) add(tr("Sincronizada", "Synced"))
+                list.size?.let { add(if (it == 1) tr("1 faixa", "1 track") else tr("$it faixas", "$it tracks")) }
             }.joinToString(" · "))
         }
         Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null)
@@ -44,10 +44,10 @@ internal fun ListSummary(screen: Screen, enabled: Boolean, play: () -> Unit) {
         }
         Text(screen.mix?.name.orEmpty(),style=MaterialTheme.typography.headlineSmall)
         if (count > 0) Button(play, enabled = enabled) {
-            Text(if (count == 1) "Tocar 1 faixa" else "Tocar $count faixas")
-        } else Text("Nenhuma faixa disponível para tocar.")
-        if (screen.unavailable > 0) Text("Fora da fila por enquanto · ${screen.unavailable} indisponíveis")
-        if (screen.mix?.history == false) SmallText("Histórico desativado para esta lista")
+            Text(if (count == 1) tr("Tocar 1 faixa", "Play 1 track") else tr("Tocar $count faixas", "Play $count tracks"))
+        } else Text(tr("Nenhuma faixa disponível para tocar.", "No playable tracks."))
+        if (screen.unavailable > 0) Text(tr("Fora da fila por enquanto · ${screen.unavailable} indisponíveis", "Skipped for now · ${screen.unavailable} unavailable"))
+        if (screen.mix?.history == false) SmallText(tr("Histórico desativado para esta lista", "History disabled for this playlist"))
     }
 }
 
@@ -80,18 +80,18 @@ internal fun PlaylistPicker(session: Session, track: Track, dismiss: () -> Unit,
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.safeDrawingPadding().imePadding().widthIn(max = 540.dp).padding(22.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(if (creating) "Nova playlist" else "Adicionar à playlist", style = MaterialTheme.typography.titleLarge)
+                Text(if (creating) tr("Nova playlist", "New playlist") else tr("Adicionar à playlist", "Add to playlist"), style = MaterialTheme.typography.titleLarge)
                 SmallText(track.title + " · " + track.artist)
                 if (sending || (options == null && error == null)) LinearProgressIndicator(Modifier.fillMaxWidth())
                 if (creating) {
-                    OutlinedTextField(name, { name = it }, placeholder = { Text("Nome da playlist") }, singleLine = true,
+                    OutlinedTextField(name, { name = it }, placeholder = { Text(tr("Nome da playlist", "Playlist name")) }, singleLine = true,
                         modifier = Modifier.fillMaxWidth(), enabled = !sending)
                     Button({ submit(null) }, Modifier.fillMaxWidth(), enabled = !sending && name.isNotBlank()) {
-                        Text("Criar e adicionar")
+                        Text(tr("Criar e adicionar", "Create and add"))
                     }
                 } else {
                     OutlinedButton({ creating = true }, Modifier.fillMaxWidth(), enabled = !sending) {
-                        Text("Nova playlist")
+                        Text(tr("Nova playlist", "New playlist"))
                     }
                     if (!options.isNullOrEmpty()) {
                         LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false)) {
@@ -102,7 +102,7 @@ internal fun PlaylistPicker(session: Session, track: Track, dismiss: () -> Unit,
                     }
                 }
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                TextButton({ if (creating) creating = false else dismiss() }, enabled = !sending) { Text("Voltar") }
+                TextButton({ if (creating) creating = false else dismiss() }, enabled = !sending) { Text(tr("Voltar", "Back")) }
             }
         }
     }

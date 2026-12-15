@@ -64,7 +64,7 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
     var chosen by remember { mutableStateOf<Track?>(null) }
     var reload by remember { mutableIntStateOf(0) }
     var editing by remember { mutableStateOf(false) }
-    var logout by remember { mutableStateOf(false) }
+    var accountOpen by remember { mutableStateOf(false) }
     var current by remember(player) { mutableStateOf(player?.currentMediaItem?.mediaId) }
     var localArt by remember(player) { mutableStateOf(player?.currentMediaItem?.song()?.cover.orEmpty()) }
     DisposableEffect(player) {
@@ -104,7 +104,7 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
                 else manualQueueEnd()
             addMediaItem(position, track.media(session.url))
             if (playbackState == Player.STATE_IDLE) prepare()
-            scope.launch { notices.showSnackbar(if (next) "Toca a seguir" else "Adicionada à fila") }
+            scope.launch { notices.showSnackbar(if (next) tr("Toca a seguir", "Playing next") else tr("Adicionada à fila", "Added to queue")) }
         }
     }
     val downloads by (context.applicationContext as Aurral).downloaded.collectAsStateWithLifecycle()
@@ -114,29 +114,29 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
         Column(Modifier.widthIn(max = 820.dp).fillMaxSize()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                if (browsing) IconButton({logout=true}) {
+                if (browsing) IconButton({accountOpen=true}) {
                     Box(Modifier.size(34.dp).background(MaterialTheme.colorScheme.primary,androidx.compose.foundation.shape.CircleShape),
                         contentAlignment=Alignment.Center) {
                         Text(session.username.take(1).uppercase(),color=MaterialTheme.colorScheme.onPrimary,
-                            fontWeight=FontWeight.Bold,modifier=Modifier.semantics { contentDescription="Conta" })
+                            fontWeight=FontWeight.Bold,modifier=Modifier.semantics { contentDescription=tr("Conta", "Account") })
                     }
                 }
                 if (offline) IconButton(::leaveDownloads) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack,"Voltar")
-                } else if (!root) IconButton(model::up) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Voltar") }
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack,tr("Voltar", "Back"))
+                } else if (!root) IconButton(model::up) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("Voltar", "Back")) }
                 if (discovering) {
                     Row(Modifier.weight(1f).clickable { model.select(Tab.SEARCH) }.height(48.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.Search, null, Modifier.size(21.dp))
-                        Text("Pesquisar", Modifier.padding(start = 10.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(tr("Pesquisar", "Search"), Modifier.padding(start = 10.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 } else {
-                    Text(if (offline) collection?.title ?: "Downloads" else if(browsing) "Sua biblioteca" else screen.parent?.title ?: screen.mix?.name ?: screen.tab.title, Modifier.weight(1f),
+                    Text(if (offline) collection?.title ?: "Downloads" else if(browsing) tr("Sua biblioteca", "Your library") else screen.parent?.title ?: screen.mix?.name ?: screen.tab.title, Modifier.weight(1f),
                         fontSize = if (root && collection == null) 24.sp else 16.sp, fontWeight = FontWeight.Bold,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 if (!disconnected) IconButton({ remote = true; route.openPicker?.invoke() }) {
-                    Icon(painterResource(R.drawable.ic_devices), "Controle remoto",
+                    Icon(painterResource(R.drawable.ic_devices), tr("Controle remoto", "Remote control"),
                         tint = if (route.selected) MaterialTheme.colorScheme.primary else LocalContentColor.current)
                 }
                 if (offline || browsing) IconButton({
@@ -146,28 +146,28 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
                         searchingDownloads = false
                     } else searchingDownloads = true
                 }) {
-                    if (searchingDownloads || screen.query.isNotEmpty()) Icon(Icons.Default.Close,"Fechar pesquisa")
-                    else Icon(Icons.Default.Search,if (offline) "Pesquisar downloads" else "Pesquisar biblioteca")
+                    if (searchingDownloads || screen.query.isNotEmpty()) Icon(Icons.Default.Close,tr("Fechar pesquisa", "Close search"))
+                    else Icon(Icons.Default.Search,if (offline) tr("Pesquisar downloads", "Search downloads") else tr("Pesquisar biblioteca", "Search library"))
                 } else {
-                    IconButton({ if (screen.tab == Tab.ACTIVITY) reload++ else model.refresh() }, enabled = !screen.busy) { Icon(Icons.Default.Refresh, "Atualizar") }
+                    IconButton({ if (screen.tab == Tab.ACTIVITY) reload++ else model.refresh() }, enabled = !screen.busy) { Icon(Icons.Default.Refresh, tr("Atualizar", "Refresh")) }
                 }
                 if (root && screen.kind == "lists" && !disconnected) IconButton({ editing = true }) {
-                    Icon(Icons.Default.Add, "Nova playlist")
+                    Icon(Icons.Default.Add, tr("Nova playlist", "New playlist"))
                 }
-                if (root && !browsing) IconButton({ logout = true }) { Icon(Icons.Default.Person, "Conta") }
+                if (root && !browsing) IconButton({ accountOpen = true }) { Icon(Icons.Default.Person, tr("Conta", "Account")) }
             }
             if (discovering) {
-                SectionTabs(listOf("Para você", "Artistas", "Recentes", "Mais ouvidos"), discoverMode) { discoverMode = it }
+                SectionTabs(listOf(tr("Para você", "For you"), tr("Artistas", "Artists"), tr("Recentes", "Recent"), tr("Mais ouvidos", "Most played")), discoverMode) { discoverMode = it }
             }
             if (root && screen.tab != Tab.DISCOVER && screen.tab != Tab.ACTIVITY && (!(offline || browsing) || searchingDownloads || screen.query.isNotEmpty())) {
                 OutlinedTextField(screen.query, model::search,
                     Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
                     shape = RoundedCornerShape(20.dp), singleLine = true,
                     placeholder = { Text(when {
-                        screen.tab == Tab.SEARCH -> "Artista, álbum ou faixa"
-                        offline -> "Pesquisar downloads"
-                        screen.kind == "lists" -> "Filtrar playlists e Flows"
-                        else -> "Filtrar biblioteca"
+                        screen.tab == Tab.SEARCH -> tr("Artista, álbum ou faixa", "Artist, album or track")
+                        offline -> tr("Pesquisar downloads", "Search downloads")
+                        screen.kind == "lists" -> tr("Filtrar playlists e Flows", "Filter playlists and Flows")
+                        else -> tr("Filtrar biblioteca", "Filter library")
                     }) },
                     leadingIcon = { Icon(Icons.Default.Search, null) },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
@@ -180,14 +180,14 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
             if (disconnected) {
                 LaunchedEffect(Unit) { remote = false }
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp),verticalAlignment = Alignment.CenterVertically) {
-                    Text("Offline · conteúdo salvo", Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
-                    TextButton(model::reconnect) { Text("Reconectar") }
+                    Text(tr("Offline · conteúdo salvo", "Offline · saved content"), Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
+                    TextButton(model::reconnect) { Text(tr("Reconectar", "Reconnect")) }
                 }
             }
             if (batch.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                 Text(batch, Modifier.weight(1f).padding(start = 8.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                TextButton(model::cancelBatch) { Text("Cancelar") }
+                TextButton(model::cancelBatch) { Text(tr("Cancelar", "Cancel")) }
             }
             val entrance = remember(screen.tab,screen.kind,screen.parent,screen.mix,screen.group,discoverMode) {
                 androidx.compose.animation.core.Animatable(0f)
@@ -234,13 +234,13 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
                                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                                     Button({ play(0) }, enabled = player != null) {
                                                         Icon(Icons.Default.PlayArrow, null)
-                                                        Text("Tocar")
+                                                        Text(tr("Tocar", "Play"))
                                                     }
                                                     IconButton({
                                                         randomPlay = true
                                                         play(screen.tracks.indices.random()); randomPlay = false
-                                                    }, enabled = player != null) { Icon(painterResource(R.drawable.ic_shuffle), "Tocar em ordem aleatória") }
-                                                    SmallText("${screen.tracks.size} faixas")
+                                                    }, enabled = player != null) { Icon(painterResource(R.drawable.ic_shuffle), tr("Tocar em ordem aleatória", "Shuffle play")) }
+                                                    SmallText(tr("${screen.tracks.size} faixas", "${screen.tracks.size} tracks"))
                                                 }
                                             }
                                         }
@@ -256,7 +256,7 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
                                         if (!disconnected && !screen.mix.flow) item {
                                             OutlinedButton({ editing = true }, Modifier.padding(horizontal = 16.dp)) {
                                                 Icon(Icons.Default.Edit, null)
-                                                Text("Editar playlist", Modifier.padding(start = 8.dp))
+                                                Text(tr("Editar playlist", "Edit playlist"), Modifier.padding(start = 8.dp))
                                             }
                                         }
                                     }
@@ -266,32 +266,32 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
                                     val ready = saved[id] == true
                                     Row(Modifier.padding(horizontal = 16.dp),verticalAlignment = Alignment.CenterVertically) {
                                         FilterChip(ready, { if (ready) model.deleteGroup(id) else model.downloadAll() },
-                                            label = { Text(if (ready) "Baixado · remover" else if (id in saved) "Completar download"
-                                                else if (screen.mix == null) "Baixar álbum" else "Baixar playlist") },
-                                            leadingIcon = { if (ready) Icon(Icons.Default.CheckCircle,"Remover download",tint = Color(0xFF35BF75))
+                                            label = { Text(if (ready) tr("Baixado · remover", "Downloaded · remove") else if (id in saved) tr("Completar download", "Finish download")
+                                                else if (screen.mix == null) tr("Baixar álbum", "Download album") else tr("Baixar playlist", "Download playlist")) },
+                                            leadingIcon = { if (ready) Icon(Icons.Default.CheckCircle,tr("Remover download", "Remove download"),tint = Color(0xFF35BF75))
                                                 else Icon(painterResource(R.drawable.ic_download),null) },
                                             enabled = batch.isEmpty() && pending.none { it.startsWith("save:") } && (ready || !disconnected))
-                                        if (!ready && id in saved) TextButton({ model.deleteGroup(id) },enabled = batch.isEmpty()) { Text("Remover") }
+                                        if (!ready && id in saved) TextButton({ model.deleteGroup(id) },enabled = batch.isEmpty()) { Text(tr("Remover", "Remove")) }
                                     }
                                 }
                                 if (collection != null) item {
                                     Column(Modifier.fillMaxWidth().padding(16.dp),horizontalAlignment = Alignment.CenterHorizontally) {
                                         DownloadArt(collection.tracks,Modifier.widthIn(max = 230.dp).fillMaxWidth(.58f).aspectRatio(1f))
                                         Text(collection.title,Modifier.padding(top = 14.dp),style = MaterialTheme.typography.titleLarge,fontWeight = FontWeight.Bold)
-                                        Text(collection.type + " · " + collection.tracks.size + if (collection.tracks.size == 1) " faixa" else " faixas",color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text(collection.type + " · " + collection.tracks.size + if (collection.tracks.size == 1) tr(" faixa", " track") else tr(" faixas", " tracks"),color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         Row(verticalAlignment = Alignment.CenterVertically) {
                                             Button({ play(0) },enabled = screen.tracks.isNotEmpty() && player != null) {
-                                                Icon(Icons.Default.PlayArrow,null); Text("Tocar")
+                                                Icon(Icons.Default.PlayArrow,null); Text(tr("Tocar", "Play"))
                                             }
                                             TextButton({ model.deleteGroup(collection.key) },enabled = batch.isEmpty()) {
-                                                Icon(Icons.Default.CheckCircle,"Remover download da coleção",tint = Color(0xFF35BF75))
-                                                Text(" Baixado · remover")
+                                                Icon(Icons.Default.CheckCircle,tr("Remover download da coleção", "Remove collection download"),tint = Color(0xFF35BF75))
+                                                Text(tr(" Baixado · remover", " Downloaded · remove"))
                                             }
                                         }
-                                        if (screen.tracks.isEmpty()) Text("Nenhum resultado.")
+                                        if (screen.tracks.isEmpty()) Text(tr("Nenhum resultado.", "No results."))
                                     }
                                 }
-                                if (searching && screen.tracks.isNotEmpty()) heading("Disponíveis para ouvir")
+                                if (searching && screen.tracks.isNotEmpty()) heading(tr("Disponíveis para ouvir", "Available to play"))
                                 itemsIndexed(screen.tracks, key = { i, track -> "t$i:${track.key}" }) { index, track ->
                                     SongRow(track, player != null, current == track.key,
                                         pending.contains(track.favoriteKey), { play(index) }, { model.favorite(track) }, { chosen = track },
@@ -309,24 +309,24 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
                                             screen.error != null -> {
                                                 Text(screen.error, color = MaterialTheme.colorScheme.error)
                                                 TextButton({ if (screen.next == null) model.refresh() else model.more() }) {
-                                                    Text("Tentar de novo")
+                                                    Text(tr("Tentar de novo", "Try again"))
                                                 }
                                             }
                                             screen.next != null -> TextButton(model::more, Modifier.fillMaxWidth()) {
-                                                Text("Carregar mais")
+                                                Text(tr("Carregar mais", "Load more"))
                                             }
                                             screen.empty() && screen.mix == null && screen.kind != "offline" -> {
                                                 val text = when {
-                                                    searching && screen.query.isBlank() -> "Busque na biblioteca e no catálogo do Aurral."
+                                                    searching && screen.query.isBlank() -> tr("Busque na biblioteca e no catálogo do Aurral.", "Search your library and the Aurral catalog.")
                                                     screen.kind == "lists" && screen.query.isBlank() ->
-                                                        "Use o menu de uma faixa da biblioteca para criar uma playlist."
-                                                    discovering -> "Ainda não há recomendações ou álbuns disponíveis."
-                                                    screen.favorites && screen.query.isBlank() -> "Toque no coração de uma faixa para adicioná-la aqui."
-                                                    else -> "Nenhum resultado disponível."
+                                                        tr("Use o menu de uma faixa da biblioteca para criar uma playlist.", "Use a library track menu to create a playlist.")
+                                                    discovering -> tr("Ainda não há recomendações ou álbuns disponíveis.", "No recommendations or albums available yet.")
+                                                    screen.favorites && screen.query.isBlank() -> tr("Toque no coração de uma faixa para adicioná-la aqui.", "Tap the heart on a track to add it here.")
+                                                    else -> tr("Nenhum resultado disponível.", "No results available.")
                                                 }
                                                 Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                                 if (root && screen.tab == Tab.LIBRARY && screen.query.isNotBlank())
-                                                    TextButton({ model.select(Tab.SEARCH, screen.query) }) { Text("Buscar no catálogo") }
+                                                    TextButton({ model.select(Tab.SEARCH, screen.query) }) { Text(tr("Buscar no catálogo", "Search catalog")) }
                                             }
                                         }
                                     }
@@ -338,7 +338,7 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
                 SnackbarHost(notices, Modifier.align(Alignment.BottomCenter))
             }
             if (!route.selected && player != null) NowPlaying(player) {
-                if (disconnected) scope.launch { notices.showSnackbar("Reconecte para controlar outro dispositivo.") }
+                if (disconnected) scope.launch { notices.showSnackbar(tr("Reconecte para controlar outro dispositivo.", "Reconnect to control another device.")) }
                 else remote = true
             }
             if ((remote || receive) && !disconnected) RemotePanel(session,player,route,remote,receive) { remote = false }
@@ -361,10 +361,10 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
             }
         }
         removeCopy?.let { track ->
-            AlertDialog(onDismissRequest = { removeCopy = null }, title = { Text("Remover do aparelho?") },
-                text = { Text(track.title + " continuará no servidor.") },
-                confirmButton = { Button({ model.offline(track,true); removeCopy = null }) { Text("Remover") } },
-                dismissButton = { TextButton({ removeCopy = null }) { Text("Voltar") } })
+            AlertDialog(onDismissRequest = { removeCopy = null }, title = { Text(tr("Remover do aparelho?", "Remove from device?")) },
+                text = { Text(track.title + tr(" continuará no servidor.", " will stay on the server.")) },
+                confirmButton = { Button({ model.offline(track,true); removeCopy = null }) { Text(tr("Remover", "Remove")) } },
+                dismissButton = { TextButton({ removeCopy = null }) { Text(tr("Voltar", "Back")) } })
         }
         if (editing) PlaylistEditor(session, screen.mix, { editing = false }) { updated, removed ->
             editing = false
@@ -374,30 +374,30 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
             PlaylistPicker(session, song.copy(job = null), { chosen = null }) {
                 chosen = null
                 model.playlistChanged()
-                scope.launch { notices.showSnackbar("Faixa enviada para a playlist.") }
+                scope.launch { notices.showSnackbar(tr("Faixa enviada para a playlist.", "Track sent to playlist.")) }
             }
         }
         confirm?.let { release ->
-            AlertDialog(onDismissRequest = { confirm = null }, title = { Text("Solicitar álbum?") },
-                text = { Text("Enviar o pedido de “${release.title}”, de ${release.artist}, ao servidor ${session.url.host}?") },
-                confirmButton = { Button({ model.request(release); confirm = null }) { Text("Solicitar") } },
-                dismissButton = { TextButton({ confirm = null }) { Text("Cancelar") } })
+            AlertDialog(onDismissRequest = { confirm = null }, title = { Text(tr("Solicitar álbum?", "Request album?")) },
+                text = { Text(tr("Enviar o pedido de “${release.title}”, de ${release.artist}, ao servidor ${session.url.host}?", "Request “${release.title}” by ${release.artist} from ${session.url.host}?")) },
+                confirmButton = { Button({ model.request(release); confirm = null }) { Text(tr("Solicitar", "Request")) } },
+                dismissButton = { TextButton({ confirm = null }) { Text(tr("Cancelar", "Cancel")) } })
         }
         if (personalize) Appearance(theme, { style = it; prefs.edit().putString("style",it.name).apply() }, { personalize = false })
         val report by model.compressionReport.collectAsStateWithLifecycle()
         if (report.isNotEmpty()) AlertDialog({model.compressionReport.value=""},
-            title={Text("Resultado da compactação")}, text={Text(report)},
-            confirmButton={TextButton({model.compressionReport.value=""}) {Text("Fechar")}})
+            title={Text(tr("Resultado da compactação", "Compression results"))}, text={Text(report)},
+            confirmButton={TextButton({model.compressionReport.value=""}) {Text(tr("Fechar", "Close"))}})
         if (storageOpen) AlertDialog(onDismissRequest = { storageOpen = false },
-            title = { Text("Armazenamento") },
+            title = { Text(tr("Armazenamento", "Storage")) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)) {
                     Row(verticalAlignment=Alignment.CenterVertically) {
-                        Text("Economizar espaço",Modifier.weight(1f),fontWeight=FontWeight.Bold)
+                        Text(tr("Economizar espaço", "Save space"),Modifier.weight(1f),fontWeight=FontWeight.Bold)
                         Switch(compact,model::setCompact)
                     }
-                    Text(if (compact) "Novos downloads em AAC a $kbps kbps." else "Novos downloads na qualidade do servidor.")
-                    Text("Qualidade da compactação",fontWeight=FontWeight.Bold)
+                    Text(if (compact) tr("Novos downloads em AAC a $kbps kbps.", "New downloads use AAC at $kbps kbps.") else tr("Novos downloads na qualidade do servidor.", "New downloads use server quality."))
+                    Text(tr("Qualidade da compactação", "Compression quality"),fontWeight=FontWeight.Bold)
                     Column {
                         downloadRates.forEach { rate ->
                             val selected = rate == kbps
@@ -412,31 +412,18 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
                             }
                         }
                     }
-                    Text("Estimativa para 4 minutos de áudio. Taxas menores ocupam menos espaço e reduzem a qualidade.",style=MaterialTheme.typography.bodySmall)
+                    Text(tr("Estimativa para 4 minutos de áudio. Taxas menores ocupam menos espaço e reduzem a qualidade.", "Estimate for four minutes of audio. Lower bitrates save space at the cost of audio quality."),style=MaterialTheme.typography.bodySmall)
                     HorizontalDivider()
-                    Text("Compactar os downloads atuais substitui cada cópia local após a verificação. Arquivos incompatíveis ou sem economia ficam como estão. Para recuperar a qualidade original, baixe novamente com a opção desligada.")
+                    Text(tr("Compactar os downloads atuais substitui cada cópia local após a verificação. Arquivos incompatíveis ou sem economia ficam como estão. Para recuperar a qualidade original, baixe novamente com a opção desligada.", "Compression replaces each local copy after verification. Unsupported files and files with no size savings stay unchanged. To restore original quality, turn off compression and download again."))
                     OutlinedButton({ storageOpen=false; model.compressDownloads() },enabled=batch.isEmpty()) {
-                        Text("Compactar downloads atuais · $kbps kbps")
+                        Text(tr("Compactar downloads atuais · $kbps kbps", "Compress existing downloads · $kbps kbps"))
                     }
                 }
-            },confirmButton={ TextButton({storageOpen=false}) { Text("Fechar") } })
-        if (logout) AlertDialog(onDismissRequest = { logout = false }, title = { Text(session.username) },
-            text = { Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text(session.url.toString())
-                TextButton({ logout=false; storageOpen=true }) {
-                    Icon(painterResource(R.drawable.ic_download),null)
-                    Text("Armazenamento",Modifier.padding(start=8.dp))
-                }
-                TextButton({ logout = false; personalize = true }) { Icon(Icons.Default.Settings,null); Text("Personalização",Modifier.padding(start = 8.dp)) }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Permitir controle deste celular pela mesma conta com o app aberto",Modifier.weight(1f).padding(end = 8.dp),
-                        style = MaterialTheme.typography.bodyMedium)
-                    Switch(receive,{ receive = it })
-                }
-                Text("Sair da conta remove as músicas offline deste aparelho.")
-            } }, confirmButton = {
-                TextButton({ logout = false; model.signOut() }) { Text("Sair da conta") }
-            }, dismissButton = { TextButton({ logout = false }) { Text("Voltar") } })
+            },confirmButton={ TextButton({storageOpen=false}) { Text(tr("Fechar", "Close")) } })
+        if (accountOpen) Account(session, disconnected, receive, { receive = it }, compact, kbps,
+            storage = { accountOpen = false; storageOpen = true },
+            appearance = { accountOpen = false; personalize = true },
+            dismiss = { accountOpen = false }, signOut = { accountOpen = false; model.signOut() })
     }
     }
     }
@@ -451,7 +438,7 @@ private fun Filters(screen: Screen, model: LibraryModel) {
     val active = choices.indexOf(if (screen.favorites) "favorites" else screen.kind)
     val colors = MaterialTheme.colorScheme
     Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal=14.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-        listOf("Faixas","Álbuns","Artistas","Offline","Playlists","Favoritas").forEachIndexed { index,label ->
+        listOf(tr("Faixas", "Tracks"),tr("Álbuns", "Albums"),tr("Artistas", "Artists"),"Offline","Playlists",tr("Favoritas", "Favorites")).forEachIndexed { index,label ->
             FilterChip(index==active,{model.filter(if(index==5) "tracks" else choices[index],index==5)},
                 { Text(label) },shape=RoundedCornerShape(22.dp),border=null,
                 colors=FilterChipDefaults.filterChipColors(containerColor=colors.surfaceContainerHigh,
@@ -469,7 +456,7 @@ internal fun SectionTabs(labels: List<String>, active: Int, select: (Int) -> Uni
         labels.forEachIndexed { index, title ->
             val selected = index == active
             val indicator by androidx.compose.animation.core.animateFloatAsState(
-                if (selected) 1f else 0f,label="Seção")
+                if (selected) 1f else 0f,label=tr("Seção", "Section"))
             Column(Modifier.width(IntrinsicSize.Max).clickable { select(index) }) {
                 Text(title, Modifier.padding(vertical = 13.dp), fontSize = 14.sp, maxLines = 1,
                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
@@ -512,15 +499,15 @@ private fun SongRow(track: Track, enabled: Boolean, active: Boolean, pending: Bo
     var menu by remember { mutableStateOf(false) }
     val options = @Composable {
         Box {
-            IconButton({ menu = true }, enabled = enabled) { Icon(Icons.Default.MoreVert, "Opções de ${track.title}") }
+            IconButton({ menu = true }, enabled = enabled) { Icon(Icons.Default.MoreVert, tr("Opções de ${track.title}", "Options for ${track.title}")) }
             DropdownMenu(menu, { menu = false }) {
-                DropdownMenuItem({ Text("Tocar a seguir") }, { menu = false; enqueue(true) })
+                DropdownMenuItem({ Text(tr("Tocar a seguir", "Play next")) }, { menu = false; enqueue(true) })
                 if (track.id > 0 && track.albumId > 0)
-                    DropdownMenuItem({ Text("Adicionar à playlist") }, { menu = false; add() })
+                    DropdownMenuItem({ Text(tr("Adicionar à playlist", "Add to playlist")) }, { menu = false; add() })
                 if (track.job != null || (track.id > 0 && track.albumId > 0)) DropdownMenuItem({
-                    Text(if (saved) "Remover do aparelho" else if (saving) "Cancelar download local" else "Salvar offline")
+                    Text(if (saved) tr("Remover do aparelho", "Remove from device") else if (saving) tr("Cancelar download local", "Cancel local download") else tr("Salvar offline", "Save offline"))
                 }, { menu = false; offline() })
-                DropdownMenuItem({ Text("Adicionar à fila") }, { menu = false; enqueue(false) })
+                DropdownMenuItem({ Text(tr("Adicionar à fila", "Add to queue")) }, { menu = false; enqueue(false) })
             }
         }
     }
@@ -536,19 +523,19 @@ private fun SongRow(track: Track, enabled: Boolean, active: Boolean, pending: Bo
             Column(Modifier.weight(1f)) { ItemTitle(track.title,track.artist,active) }
             if(track.favoriteKey!=null) IconButton(like,enabled=!pending,modifier=Modifier.size(34.dp)) {
                 Icon(if(track.favorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                    if(track.favorite) "Remover das favoritas" else "Favoritar",Modifier.size(20.dp),tint=MaterialTheme.colorScheme.primary)
+                    if(track.favorite) tr("Remover das favoritas", "Remove from favorites") else tr("Favoritar", "Add to favorites"),Modifier.size(20.dp),tint=MaterialTheme.colorScheme.primary)
             }
         }
         return
     }
-    Row(Modifier.fillMaxWidth().clickable(enabled = enabled, onClickLabel = "Reproduzir", onClick = play)
+    Row(Modifier.fillMaxWidth().clickable(enabled = enabled, onClickLabel = tr("Reproduzir", "Play"), onClick = play)
         .padding(start = 16.dp, end = 4.dp, top = 7.dp, bottom = 7.dp), verticalAlignment = Alignment.CenterVertically) {
         Cover(track.cover, Modifier.size(50.dp))
         Column(Modifier.weight(1f).padding(start = 12.dp)) { ItemTitle(track.title, track.artist, active) }
         DownloadMark(track)
         if (track.favoriteKey != null) IconButton(like, enabled = !pending) {
             Icon(if (track.favorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                if (track.favorite) "Remover das favoritas" else "Favoritar",
+                if (track.favorite) tr("Remover das favoritas", "Remove from favorites") else tr("Favoritar", "Add to favorites"),
                 tint = if (track.favorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline)
         }
         options()

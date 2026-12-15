@@ -73,24 +73,24 @@ internal fun ActivityPanel(session: Session, player: Player?, reload: Int, model
             if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (live && page?.paused == true) item { Text("Downloads pausados no servidor") }
+                if (live && page?.paused == true) item { Text(tr("Downloads pausados no servidor", "Server downloads paused")) }
                 if (error != null) item {
                     Text(error.orEmpty(), color = MaterialTheme.colorScheme.error)
-                    TextButton({ refresh++ }) { Text("Tentar de novo") }
+                    TextButton({ refresh++ }) { Text(tr("Tentar de novo", "Try again")) }
                 } else if (disconnected) item {
-                    Text("Sem atualizações ao vivo. Toque em Atualizar para reconectar.",
+                    Text(tr("Sem atualizações ao vivo. Toque em Atualizar para reconectar.", "Live updates unavailable. Tap Refresh to reconnect."),
                         style = MaterialTheme.typography.bodySmall)
                 }
                 if (!loading && error == null && plays.isEmpty() && page?.rows.isNullOrEmpty()) {
                     item { Text(when (feed) {
-                        Feed.REVIEW -> "Nenhuma música aguardando revisão."
-                        Feed.QUEUE -> "Nenhum download na fila."
-                        Feed.HISTORY -> "Nenhum download registrado."
-                        Feed.PLAYS -> "Nenhuma reprodução registrada."
+                        Feed.REVIEW -> tr("Nenhuma música aguardando revisão.", "No songs awaiting review.")
+                        Feed.QUEUE -> tr("Nenhum download na fila.", "No queued downloads.")
+                        Feed.HISTORY -> tr("Nenhum download registrado.", "No download history.")
+                        Feed.PLAYS -> tr("Nenhuma reprodução registrada.", "No listening history.")
                     }) }
                 }
                 items(plays) { listen ->
-                    Column(Modifier.fillMaxWidth().clickable(onClickLabel = "Buscar faixa") {
+                    Column(Modifier.fillMaxWidth().clickable(onClickLabel = tr("Buscar faixa", "Find track")) {
                         model.select(Tab.SEARCH, listen.title)
                     }.padding(vertical = 6.dp)) {
                         ItemTitle(listen.title, listen.artist)
@@ -105,7 +105,7 @@ internal fun ActivityPanel(session: Session, player: Player?, reload: Int, model
                             ItemTitle(row.title, row.artist)
                             if (row.detail.isNotBlank()) Text(row.detail, style = MaterialTheme.typography.bodySmall)
                             if (row.canReview || row.canCancel) OutlinedButton({ selected = row }) {
-                                Text(if (row.canReview) "Revisar" else "Cancelar download")
+                                Text(if (row.canReview) tr("Revisar", "Review") else tr("Cancelar download", "Cancel download"))
                             }
                         }
                     }
@@ -113,8 +113,8 @@ internal fun ActivityPanel(session: Session, player: Player?, reload: Int, model
                 val more = page?.hasNext == true || plays.size == PAGE
                 if (offset > 0 || more) item {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        TextButton({ offset -= PAGE }, enabled = offset > 0) { Text("Anterior") }
-                        TextButton({ offset += PAGE }, enabled = more) { Text("Próxima") }
+                        TextButton({ offset -= PAGE }, enabled = offset > 0) { Text(tr("Anterior", "Previous")) }
+                        TextButton({ offset += PAGE }, enabled = more) { Text(tr("Próxima", "Next")) }
                     }
                 }
             }
@@ -143,7 +143,7 @@ private fun ReviewDialog(session: Session, row: JobRow, player: Player?, dismiss
         val listener = object : Player.Listener {
             override fun onEvents(player: Player, events: Player.Events) {
                 active = player.playWhenReady && player.playbackState != Player.STATE_ENDED && player.playerError == null
-                if (player.playerError != null) error = "Não foi possível tocar a prévia."
+                if (player.playerError != null) error = tr("Não foi possível tocar a prévia.", "Could not play the preview.")
             }
         }
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
@@ -178,35 +178,35 @@ private fun ReviewDialog(session: Session, row: JobRow, player: Player?, dismiss
             try {
                 app.api.decide(session, row, action)
                 done(when (action) {
-                    Decision.APPROVE -> "Arquivo aprovado."
-                    Decision.DENY -> "Arquivo rejeitado. O servidor buscará outra versão."
-                    Decision.CANCEL -> "Cancelamento solicitado."
+                    Decision.APPROVE -> tr("Arquivo aprovado.", "File approved.")
+                    Decision.DENY -> tr("Arquivo rejeitado. O servidor buscará outra versão.", "File rejected. The server will look for another version.")
+                    Decision.CANCEL -> tr("Cancelamento solicitado.", "Cancellation requested.")
                 })
             } catch (e: CancellationException) { throw e }
             catch (e: HttpError) {
-                if (e.status == 404 || e.status == 409) done("A fila mudou. Confira a atualização.")
+                if (e.status == 404 || e.status == 409) done(tr("A fila mudou. Confira a atualização.", "The queue changed. Check the updated list."))
                 else { error = message(e); sending = false }
             } catch (e: Exception) { error = message(e); sending = false }
         }
     }
     AlertDialog(onDismissRequest = { if (!sending) dismiss() },
-        title = { Text(if (row.canReview) "Revisar arquivo" else "Cancelar download?") },
+        title = { Text(if (row.canReview) tr("Revisar arquivo", "Review file") else tr("Cancelar download?", "Cancel download?")) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(row.title, fontWeight = FontWeight.Bold)
                 Text(row.artist)
                 if (row.detail.isNotBlank()) Text(row.detail, style = MaterialTheme.typography.bodySmall)
                 if (row.canReview) {
-                    OutlinedButton({ toggle() }, enabled = !sending && player != null) { Text(if (active) "Pausar prévia" else "Ouvir prévia") }
-                    Text("Aprovar mantém este arquivo. Rejeitar descarta o arquivo e pede outra busca.")
+                    OutlinedButton({ toggle() }, enabled = !sending && player != null) { Text(if (active) tr("Pausar prévia", "Pause preview") else tr("Ouvir prévia", "Play preview")) }
+                    Text(tr("Aprovar mantém este arquivo. Rejeitar descarta o arquivo e pede outra busca.", "Approve keeps this file. Reject discards it and starts a new search."))
                 }
                 if (sending) LinearProgressIndicator(Modifier.fillMaxWidth())
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
         }, confirmButton = {
             if (row.canReview) {
-                TextButton({ send(Decision.DENY) }, enabled = !sending) { Text("Rejeitar") }
-                Button({ send(Decision.APPROVE) }, enabled = !sending) { Text("Aprovar") }
-            } else Button({ send(Decision.CANCEL) }, enabled = !sending) { Text("Cancelar download") }
-        }, dismissButton = { TextButton(dismiss, enabled = !sending) { Text("Voltar") } })
+                TextButton({ send(Decision.DENY) }, enabled = !sending) { Text(tr("Rejeitar", "Reject")) }
+                Button({ send(Decision.APPROVE) }, enabled = !sending) { Text(tr("Aprovar", "Approve")) }
+            } else Button({ send(Decision.CANCEL) }, enabled = !sending) { Text(tr("Cancelar download", "Cancel download")) }
+        }, dismissButton = { TextButton(dismiss, enabled = !sending) { Text(tr("Voltar", "Back")) } })
 }

@@ -14,10 +14,10 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
 
-private val swatches = listOf(
-    "Aurral" to Color(0xFFC4BCF2), "Verde" to Color(0xFF37D77C), "Azul" to Color(0xFF439AFF),
-    "Coral" to Color(0xFFFF7659), "Rosa" to Color(0xFFFD65AA), "Dourado" to Color(0xFFFFC84D),
-    "Turquesa" to Color(0xFF3ED7DD), "Grafite" to Color(0xFF989DAA)
+private val swatches get() = listOf(
+    "Aurral" to Color(0xFFC4BCF2), tr("Verde", "Green") to Color(0xFF37D77C), tr("Azul", "Blue") to Color(0xFF439AFF),
+    "Coral" to Color(0xFFFF7659), tr("Rosa", "Pink") to Color(0xFFFD65AA), tr("Dourado", "Gold") to Color(0xFFFFC84D),
+    tr("Turquesa", "Turquoise") to Color(0xFF3ED7DD), tr("Grafite", "Graphite") to Color(0xFF989DAA)
 )
 
 internal class Tints(private val prefs: SharedPreferences) {
@@ -31,7 +31,7 @@ internal class Tints(private val prefs: SharedPreferences) {
     }
 }
 
-internal val LocalTints = staticCompositionLocalOf<Tints> { error("Personalização indisponível") }
+internal val LocalTints = staticCompositionLocalOf<Tints> { error(tr("Personalização indisponível", "Appearance unavailable")) }
 internal val ColorScheme.isDark get() = surface.luminance() < .4f
 
 @Composable
@@ -49,7 +49,7 @@ internal fun ThemedApp(tints: Tints, art: String, content: @Composable () -> Uni
         dark -> lerp(bg,Color.Black,.82f)
         else -> lerp(bg,Color.White,.87f)
     }
-    val surface by androidx.compose.animation.animateColorAsState(backgroundTarget,label="Fundo")
+    val surface by androidx.compose.animation.animateColorAsState(backgroundTarget,label=tr("Fundo", "Background"))
     val custom = scheme.copy(primary=accent,secondary=accent,background=surface,surface=surface,
         onPrimary=if(accent.luminance()>.36f) Color.Black else Color.White,
         surfaceVariant=lerp(surface,accent,.12f),surfaceContainer=lerp(surface,accent,.06f),
@@ -65,11 +65,11 @@ internal fun ThemedApp(tints: Tints, art: String, content: @Composable () -> Uni
 @Composable
 internal fun ColorOptions(settings:Tints) {
     Row(verticalAlignment=Alignment.CenterVertically) {
-        Text("Sincronizar cores com a capa",Modifier.weight(1f),style=MaterialTheme.typography.titleMedium)
+        Text(tr("Sincronizar cores com a capa", "Match cover colors"),Modifier.weight(1f),style=MaterialTheme.typography.titleMedium)
         Switch(settings.sync,{settings.sync=it; settings.save()})
     }
-    if (settings.sync) Text("O destaque e o fundo acompanham a música. O OLED mantém o fundo preto.",style=MaterialTheme.typography.bodySmall)
-    listOf("Fundo do aplicativo","Destaque e ícones").forEachIndexed { row,label ->
+    if (settings.sync) Text(tr("O destaque e o fundo acompanham a música. O OLED mantém o fundo preto.", "Accent and background follow the music. OLED keeps a black background."),style=MaterialTheme.typography.bodySmall)
+    listOf(tr("Fundo do aplicativo", "App background"),tr("Destaque e ícones", "Accent and icons")).forEachIndexed { row,label ->
         Text(label,style=MaterialTheme.typography.titleMedium)
         Row(Modifier.horizontalScroll(rememberScrollState())) {
             swatches.forEachIndexed { i,(name,color) ->
