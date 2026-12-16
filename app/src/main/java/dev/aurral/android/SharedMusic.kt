@@ -21,7 +21,7 @@ internal class SharedMusic(private val context: Context) {
         else resolver.delete(uri,null,null)
     }
 
-    suspend fun move(dir:File,song:Track): Boolean {
+    suspend fun move(dir:File,song:Track,organizeOnly:Boolean=false): Boolean {
         val pointer=File(dir,"shared")
         val source=File(dir,"audio")
         if (!pointer.exists()) {
@@ -29,18 +29,26 @@ internal class SharedMusic(private val context: Context) {
             return pointer.exists()
         }
         val old=pointer.mediaUri()
-        val target=tree
-        if (target==null && old.authority==MediaStore.AUTHORITY) return false
-        if (target!=null && DocumentsContract.isTreeUri(old) && old.authority==target.authority &&
+        val target=if(!organizeOnly) tree else if(DocumentsContract.isTreeUri(old))
+            DocumentsContract.buildTreeDocumentUri(old.authority!!,DocumentsContract.getTreeDocumentId(old)) else null
+        val organized=File(dir,"organized").exists()
+        if (organized && target==null && old.authority==MediaStore.AUTHORITY) return false
+        if (organized && target!=null && DocumentsContract.isTreeUri(old) && old.authority==target.authority &&
             DocumentsContract.getTreeDocumentId(old)==DocumentsContract.getTreeDocumentId(target)) return false
         val tmp=File.createTempFile("move",".audio",context.cacheDir)
         try {
             resolver.openInputStream(old)?.use { input -> tmp.outputStream().use { input.copyTo(it) } } ?: throw IOException()
             check(tmp.length()==File(dir,"bytes").readText().toLong())
-            publish(dir,song,tmp)
+            publish(dir,song,tmp,target)
             check(pointer.mediaUri()!=old)
             return true
         } finally { tmp.delete() }
+    }
+
+    fun repair(folder:File):Boolean {
+        val missing=folder.listFiles().orEmpty().filterNot { it.name.startsWith(".") }
+            .map { File(it,"shared") }.filter { it.isFile && !exists(it) }
+        return missing.isNotEmpty() && resolver.relink(missing)
     }
 
     fun exists(pointer: File) = runCatching {
@@ -52,7 +60,7 @@ internal class SharedMusic(private val context: Context) {
     }
 
     @Suppress("DEPRECATION")
-    suspend fun publish(dir: File, song: Track, source: File) {
+    suspend fun publish(dir: File, song: Track, source: File, target:Uri?=tree) {
         val head = ByteArray(16)
         source.inputStream().use { it.read(head) }
         val magic = String(head, Charsets.ISO_8859_1)
@@ -73,7 +81,6 @@ internal class SharedMusic(private val context: Context) {
         }
         val name = (song.artist + " - " + song.title).map { if (it in "/\\:*?\"<>|" || it.isISOControl()) '_' else it }
             .joinToString("").take(65).trim('.',' ') + " (" + digest(song.key).take(8) + ").$ext"
-        val target = tree
         val row = ContentValues().apply {
             put(MediaStore.Audio.Media.DISPLAY_NAME,name)
             put(MediaStore.Audio.Media.MIME_TYPE,mime)
@@ -84,17 +91,17 @@ internal class SharedMusic(private val context: Context) {
             put(MediaStore.Audio.Media.IS_MUSIC,1)
             }
             if (Build.VERSION.SDK_INT >= 29) {
-                put(MediaStore.Audio.Media.RELATIVE_PATH,"Download/Aurral/")
+                put(MediaStore.Audio.Media.RELATIVE_PATH,"Download/Aurral/${song.folderName()}/")
                 put(MediaStore.Audio.Media.IS_PENDING,1)
             } else {
-                val folder = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),"Aurral")
+                val folder = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),"Aurral/${song.folderName()}")
                 folder.mkdirs()
                 val path = File(folder,name)
                 put(MediaStore.Audio.Media.DATA,if (path.exists()) File(folder,"${System.nanoTime()}-$name").path else path.path)
             }
         }
         val uri = if (target!=null) {
-            val root=DocumentsContract.buildDocumentUriUsingTree(target,DocumentsContract.getTreeDocumentId(target))
+            val root=albumFolder(resolver,target,song.folderName())
             DocumentsContract.createDocument(resolver,root,mime,name) ?: throw IOException()
         } else {
             val collection = if (Build.VERSION.SDK_INT>=29) MediaStore.Downloads.EXTERNAL_CONTENT_URI
@@ -126,15 +133,16 @@ internal class SharedMusic(private val context: Context) {
             runCatching { remove(uri) }
             throw e
         }
+        File(dir,"organized").createNewFile()
         source.delete()
-        if (previous != null) remove(previous)
+        if (previous != null && previous!=uri) runCatching { remove(previous) }
     }
 
     suspend fun compress(pointer: File, song: Track, rate: Int, skip: (Skip)->Unit): Long {
         val temp = File.createTempFile("compact", ".audio",context.cacheDir)
         try {
             resolver.openInputStream(pointer.mediaUri())?.use { input -> temp.outputStream().use { input.copyTo(it) } } ?: throw IOException()
-            val delta = compactAudio(temp,rate,skip)
+            val delta = compactAudio(temp,rate,song,{(context as? Aurral)?.api?.assets?.tagCover(song)},skip)
             if (delta > 0) publish(pointer.parentFile!!,song,temp)
             return delta
         } finally { temp.delete() }

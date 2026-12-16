@@ -16,7 +16,7 @@ internal enum class Skip(private val translate: () -> String) {
     val label get() = translate()
 }
 
-internal suspend fun compactAudio(file: File, kbps: Int = 96, skipped: (Skip) -> Unit = {}): Long = withContext(Dispatchers.IO) {
+internal suspend fun compactAudio(file: File, kbps: Int = 96, song: Track? = null, cover: ()->ByteArray? = { null }, skipped: (Skip) -> Unit = {}): Long = withContext(Dispatchers.IO) {
     require(kbps in downloadRates)
     val bitrate = kbps * 1000
     val original = file.length()
@@ -52,6 +52,7 @@ internal suspend fun compactAudio(file: File, kbps: Int = 96, skipped: (Skip) ->
         requireNotNull(writer).finish()
         writer?.close()
         writer = null
+        if(song!=null) copyTags(file,temp,song,cover)
         val saved = original - temp.length()
         if (saved <= 0) {
             skipped(Skip.SMALL)

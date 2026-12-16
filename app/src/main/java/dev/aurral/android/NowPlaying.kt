@@ -162,7 +162,8 @@ private fun Queue(player: Player, state: Transport, revision: Int, modifier: Mod
             if(entry.automatic && upcoming.getOrNull(i-1)?.second?.automatic != true)
                 Text(tr("Sugestões do Aurral", "Aurral suggestions"),Modifier.padding(vertical=12.dp),fontWeight=FontWeight.Bold)
             Row(Modifier.fillMaxWidth().padding(vertical=6.dp),verticalAlignment=Alignment.CenterVertically) {
-                Cover(entry.song().cover,Modifier.size(46.dp))
+                Cover(entry.song().cover,Modifier.size(46.dp),alternate=entry.song().artwork)
+                Spacer(Modifier.width(8.dp))
                 DownloadMark(entry.song())
                 Column(Modifier.weight(1f).clickable {
                     player.seekToDefaultPosition(index)

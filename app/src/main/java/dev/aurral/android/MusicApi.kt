@@ -16,9 +16,10 @@ internal fun HttpUrl.withId(id: String): HttpUrl {
 data class MusicList(val id: String, val name: String, val flow: Boolean, val size: Int?,
     val synced: Boolean, val history: Boolean, val owner: Long? = null,
     val members: Map<Long,String> = emptyMap(), val availability: Boolean = false, val revision: Long = 0,
-    val ownerName: String = "", val provider: String = "", val browse: String = "", val art: String = "")
+    val ownerName: String = "", val provider: String = "", val browse: String = "", val art: String = "",
+    val keepRemoved:Boolean=false, val syncHours:Int=24)
 
-data class PlaylistEntry(val id: String, val title: String, val artist: String, val ready: Boolean)
+data class PlaylistEntry(val id: String, val title: String, val artist: String, val ready: Boolean, val album:String="")
 data class ListContents(val playable: List<Track>, val unavailable: Int, val entries: List<PlaylistEntry>)
 data class JobRow(val title: String, val artist: String, val status: String, val label: String,
     val detail: String, val job: String, val canReview: Boolean, val canCancel: Boolean)
@@ -47,7 +48,9 @@ suspend fun AurralApi.lists(session: Session): List<MusicList> {
             it.optLong("ownerUserId").takeIf { n -> n > 0 },
             it.objects("members").associate { member -> member.optLong("id") to member.text("username") },
             it.optBoolean("showTrackAvailability"), it.optLong("artworkRevision"),
-            it.text("ownerUsername"), it.optJSONObject("importSource")?.text("provider").orEmpty())
+            it.text("ownerUsername"), it.optJSONObject("importSource")?.text("provider").orEmpty(),
+            keepRemoved=it.optJSONObject("importSource")?.optBoolean("keepRemovedTracks")==true,
+            syncHours=it.optJSONObject("importSource")?.optInt("syncIntervalHours",24) ?: 24)
     }
     return parse("staticPlaylists", false) + parse("flows", true)
 }
@@ -70,7 +73,7 @@ suspend fun AurralApi.contents(session: Session, list: MusicList): ListContents 
             val artist = row.text("artistName").ifBlank { row.text("artist") }
             val ready = id > 0 && album > 0
             if (ready) playable += Track(id,album,title,artist,row.text("albumName"),artwork=row.text("artworkUrl"))
-            PlaylistEntry(index.toString(),title,artist,ready)
+            PlaylistEntry(index.toString(),title,artist,ready,row.text("albumName"))
         }
         return ListContents(playable,rows.size-playable.size,entries)
     }
@@ -87,7 +90,7 @@ suspend fun AurralApi.contents(session: Session, list: MusicList): ListContents 
     }
     return ListContents(playable, jobs.size - playable.size, jobs.map {
         PlaylistEntry(it.text("id"), it.text("trackName").ifBlank { it.text("title") },
-            it.text("artistName").ifBlank { it.text("artist") }, it.text("status") == "done" && it.text("id").isNotBlank())
+            it.text("artistName").ifBlank { it.text("artist") }, it.text("status") == "done" && it.text("id").isNotBlank(),it.text("albumName"))
     })
 }
 

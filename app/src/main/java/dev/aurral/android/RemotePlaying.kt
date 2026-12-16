@@ -82,8 +82,11 @@ private fun RemoteQueue(data: JSONObject, enabled: Boolean, modifier: Modifier, 
         items(upcoming.size) { i ->
             val row = upcoming[i]
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Cover(row.text("artwork"),Modifier.size(40.dp))
-                remember(row) { runCatching { row.remoteTrack() }.getOrNull() }?.let { DownloadMark(it) }
+                val track = remember(row) { runCatching { row.remoteTrack() }.getOrNull() }
+                val album = track?.albumId?.takeIf { it>0 } ?: row.optLong("libraryAlbumId",row.optLong("albumId"))
+                Cover(if(album>0) albumImage(album,160) else row.text("artwork"),Modifier.size(40.dp),alternate=row.text("artworkUrl").ifBlank { row.text("artwork") })
+                Spacer(Modifier.width(8.dp))
+                track?.let { DownloadMark(it) }
                 Column(Modifier.weight(1f).clickable(enabled = enabled) {
                     send(edit("skip_to").put("playbackIndex",start+i+data.optInt("windowStart")))
                 }.padding(8.dp)) { ItemTitle(row.text("title"),row.text("artist")) }

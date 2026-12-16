@@ -32,7 +32,7 @@ internal fun PlaylistEditor(session: Session, list: MusicList?, rows: List<Playl
     val base = session.url.resolve("api/playlists/static-playlists")!!
     val url = list?.let { base.withId(it.id) } ?: base
     var name by remember { mutableStateOf(list?.name.orEmpty()) }
-    var tab by remember { mutableIntStateOf(if (section == EditSection.TRACKS) 0 else 2) }
+    var tab by remember { mutableIntStateOf(when(section) { EditSection.TRACKS -> 0; EditSection.ADD -> 1; else -> 2 }) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var prompt by remember { mutableStateOf<EditPrompt?>(null) }
@@ -120,7 +120,23 @@ internal fun PlaylistEditor(session: Session, list: MusicList?, rows: List<Playl
     val upload = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) {
         if (it != null) edit("PUT", "artwork", image = it)
     }
-    val dismiss = { if (!busy) close() }
+    var added by remember { mutableStateOf(emptySet<Pair<String,String>>()) }
+    val dismiss = { if (!busy) { if (added.isEmpty()) close() else done(list,false) } }
+    var advanced by remember { mutableStateOf(false) }
+    var recent by remember { mutableStateOf(false) }
+    var history by remember { mutableStateOf<List<JSONObject>?>(null) }
+    LaunchedEffect(tab,recent) {
+        if(tab!=1 || list==null || list.synced) return@LaunchedEffect
+        error=null
+        try {
+            if(recent && history==null) history=api.plays(session,0).map {
+                JSONObject().put("trackName",it.title).put("artistName",it.artist)
+            }
+            if(!recent && recommendations==null) recommendations=api.request(url.withId("recommendations"),
+                session.token,routeIp=session.routeIp).objects("tracks")
+        } catch(e:CancellationException) { throw e }
+        catch(e:Exception) { error=message(e) }
+    }
     if (section == EditSection.DELETE) {
         AlertDialog(dismiss, title = { Text(tr("Excluir playlist?", "Delete playlist?")) },
             text = { Text(error ?: (name + "\n" + tr("Os arquivos serão mantidos.", "Audio files will be kept."))) },
@@ -131,16 +147,91 @@ internal fun PlaylistEditor(session: Session, list: MusicList?, rows: List<Playl
             }, dismissButton = { TextButton(dismiss) { Text(tr("Cancelar", "Cancel")) } })
         return
     }
+        prompt?.let { action ->
+            AlertDialog({ prompt = null }, title = { Text(action.label) },
+                confirmButton = { Button({ prompt = null; action.run() }) { Text(tr("Confirmar", "Confirm")) } },
+                dismissButton = { TextButton({ prompt = null }) { Text(tr("Cancelar", "Cancel")) } })
+        }
+    if (list!=null && !advanced && section in setOf(EditSection.DETAILS,EditSection.SYNC,EditSection.MANAGE)) {
+        Actions(dismiss) {
+            Row(Modifier.padding(start=20.dp),verticalAlignment=Alignment.CenterVertically) {
+                Text(when(section) {
+                    EditSection.SYNC -> tr("Sincronização automática","Auto-sync")
+                    EditSection.DETAILS -> tr("Editar playlist","Edit playlist")
+                    else -> tr("Gerenciar","Manage")
+                },Modifier.weight(1f),style=MaterialTheme.typography.titleLarge)
+                IconButton(dismiss) { Icon(Icons.Default.Close,tr("Fechar","Close")) }
+            }
+            error?.let { Text(it,Modifier.padding(16.dp),color=MaterialTheme.colorScheme.error) }
+            if(busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            @Composable fun choice(label:String,selected:Boolean,fn:()->Unit) {
+                Row(Modifier.fillMaxWidth().clickable(enabled=!busy,onClick=fn).padding(horizontal=20.dp,vertical=16.dp),
+                    verticalAlignment=Alignment.CenterVertically) {
+                    Text(label,Modifier.weight(1f))
+                    if(selected) Icon(Icons.Default.Check,null,Modifier.size(18.dp))
+                }
+            }
+            if(owner && section==EditSection.DETAILS) {
+                PlaylistImage(list,Modifier.align(Alignment.CenterHorizontally).size(180.dp)) {
+                    Icon(Icons.Default.List,null,Modifier.size(72.dp))
+                }
+                Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal=12.dp)) {
+                    for(style in listOf("artist","simple")) TextButton({
+                        edit("POST","artwork/generate",JSONObject().put("style",style))
+                    }) { Text(if(style=="simple") tr("Simples","Simple") else tr("Aleatória","Shuffle")) }
+                    TextButton({ upload.launch("image/*") }) { Text(tr("Enviar","Upload")) }
+                    TextButton({ edit("POST","artwork/restore",JSONObject()) }) { Text("Original") }
+                    IconButton({ prompt=EditPrompt(tr("Remover capa?","Remove cover?")) { edit("DELETE","artwork") } }) {
+                        Icon(Icons.Default.Delete,tr("Remover","Remove"))
+                    }
+                }
+                OutlinedTextField(name,{name=it},Modifier.padding(horizontal=16.dp).fillMaxWidth(),singleLine=true,
+                    label={ Text(tr("Nome da playlist","Playlist name")) })
+                Row(Modifier.align(Alignment.End).padding(16.dp)) {
+                    TextButton(dismiss) { Text(tr("Cancelar","Cancel")) }
+                    Button({ edit("PUT",data=JSONObject().put("name",name.trim())) },enabled=!busy && name.isNotBlank() && name.trim()!=list.name) {
+                        Text(tr("Salvar","Save"))
+                    }
+                }
+            } else if(owner && section==EditSection.SYNC) {
+                for(hours in listOf(6,12,24,72)) {
+                    choice(if(hours==72) tr("A cada 3 dias","Every 3 days") else tr("A cada $hours horas","Every $hours hours"),list.syncHours==hours) {
+                        edit("PUT",data=JSONObject().put("importSource",JSONObject().put("syncIntervalHours",hours).put("syncEnabled",true)))
+                    }
+                }
+                choice(tr("Sincronizar agora","Sync now"),false) { edit("POST","sync",JSONObject()) }
+            } else {
+                if(owner) {
+                    if(list.synced) choice(tr("Manter faixas removidas na sincronização","Keep tracks removed on sync"),list.keepRemoved) {
+                        edit("PUT",data=JSONObject().put("importSource",JSONObject().put("keepRemovedTracks",!list.keepRemoved)))
+                    }
+                    choice(tr("Histórico de reprodução","Scrobble tracks"),list.history) {
+                        edit("PUT","record-history",JSONObject().put("enabled",!list.history))
+                    }
+                    choice(tr("Mostrar disponibilidade","Show track availability"),list.availability) {
+                        edit("PUT","track-availability",JSONObject().put("enabled",!list.availability))
+                    }
+                    if(list.synced) choice(tr("Parar sincronização","Stop syncing"),false) {
+                        prompt=EditPrompt(tr("Parar sincronização?","Stop syncing?")) {
+                            edit("PUT",data=JSONObject().put("importSource",JSONObject.NULL))
+                        }
+                    }
+                }
+                Action(R.drawable.ic_tune,tr("Mais ajustes e colaboradores","More settings and collaborators"),true) { advanced=true }
+            }
+        }
+        return
+    }
     Dialog(dismiss, DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.safeDrawingPadding().imePadding().padding(horizontal = 16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(dismiss) { Icon(Icons.Default.Close, tr("Fechar", "Close")) }
-                    Text(list?.name ?: tr("Nova playlist", "New playlist"), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, maxLines = 1)
+                    Text(if(tab==1) tr("Adicionar a esta playlist","Add to this playlist") else list?.name ?: tr("Nova playlist", "New playlist"), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, maxLines = 1)
                 }
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                if (list != null) SectionTabs(listOf(tr("Faixas", "Tracks"), tr("Adicionar", "Add"), tr("Ajustes", "Settings")), tab) { tab = it }
+                if (list != null && section!=EditSection.ADD) SectionTabs(listOf(tr("Faixas", "Tracks"), tr("Adicionar", "Add"), tr("Ajustes", "Settings")), tab) { tab = it }
                 if (list == null || tab == 2) Column(Modifier.verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (owner && section !in setOf(EditSection.SYNC, EditSection.MANAGE)) {
@@ -205,32 +296,44 @@ internal fun PlaylistEditor(session: Session, list: MusicList?, rows: List<Playl
                 } else if (list.synced) {
                     Text(tr("Playlist sincronizada. Pare a sincronização nos ajustes para editar.", "Synced playlist. Stop syncing in settings to edit tracks."))
                 } else if (tab == 1) {
-                    OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), singleLine = true,
-                        label = { Text(tr("Pesquisar na biblioteca", "Search library")) })
-                    if (query.isBlank()) TextButton({ execute {
-                        val recs = url.withId("recommendations").newBuilder().addQueryParameter("refresh","1").build()
-                        recommendations = api.request(recs, session.token, routeIp = session.routeIp).objects("tracks")
-                    } }) { Text(tr("Sugestões do Aurral", "Aurral suggestions")) }
-                    if (results?.isEmpty() == true || (query.isBlank() && recommendations?.isEmpty() == true)) Text(tr("Nenhuma faixa encontrada.", "No tracks found."))
-                    LazyColumn {
-                        if (query.isBlank()) items(recommendations.orEmpty()) { rec ->
-                            ListItem(headlineContent = { Text(rec.text("trackName")) },
-                                supportingContent = { Text(rec.text("artistName")) },
-                                trailingContent = { IconButton({
-                                    prompt = EditPrompt(tr("Adicionar à playlist", "Add to playlist")) {
-                                        edit("POST", "tracks", JSONObject().put("tracks", JSONArray().put(rec)))
-                                    }
-                                }, enabled = !busy) { Icon(Icons.Default.Add, tr("Adicionar", "Add")) } })
+                    if(query.isBlank()) Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                        FilterChip(!recent,{ recent=false },{ Text(tr("Sugestões","Recommended")) })
+                        FilterChip(recent,{ recent=true },{ Text(tr("Recentes","Recently played")) })
+                    }
+                    val choices=if(query.isNotBlank()) results?.map {
+                        JSONObject().put("trackName",it.title).put("artistName",it.artist).put("albumName",it.album)
+                            .put("libraryTrackId",it.id).put("libraryAlbumId",it.albumId).put("artworkUrl",it.cover)
+                    } else if(recent) history else recommendations
+                    val existing=remember(rows) { rows.map { it.title.lowercase() to it.artist.lowercase() }.toSet() }
+                    fun key(rec:JSONObject)=rec.text("trackName").lowercase() to rec.text("artistName").lowercase()
+                    val suggestions=choices.orEmpty().distinctBy(::key).filter { key(it) !in existing && it.text("trackName").isNotBlank() }
+                    LazyColumn(Modifier.weight(1f)) {
+                        if(suggestions.isEmpty() && error==null) item {
+                            if(choices==null && query.trim().length!=1) LinearProgressIndicator(Modifier.fillMaxWidth())
+                            else Text(tr("Nenhuma faixa encontrada.","No tracks found."),Modifier.padding(16.dp))
                         }
-                        items(results.orEmpty()) { track ->
-                            ListItem(headlineContent = { Text(track.title) }, supportingContent = { Text(track.artist) },
-                                trailingContent = { IconButton({ execute {
-                                    api.addTrack(session, track, list)
-                                    delay(600)
-                                    done(list, false)
-                                } }, enabled = !busy) { Icon(Icons.Default.Add, tr("Adicionar", "Add")) } })
+                        items(suggestions) { rec ->
+                            val songKey=key(rec)
+                            val album=rec.optLong("libraryAlbumId")
+                            val art=if(album>0) albumImage(album) else rec.text("artworkUrl")
+                            ListItem(headlineContent={ Text(rec.text("trackName"),maxLines=1) },
+                                supportingContent={ Text(rec.text("artistName"),maxLines=1) },
+                                leadingContent={ Cover(art,Modifier.size(48.dp)) },
+                                trailingContent={ IconButton({ execute {
+                                    val response=api.request(url.withId("tracks"),session.token,
+                                        JSONObject().put("tracks",JSONArray().put(rec)),session.routeIp)
+                                    if(!response.optBoolean("success",true) || response.objects("rejected").isNotEmpty()) throw HttpError(409)
+                                    added=added+songKey
+                                } },enabled=!busy && songKey !in added) {
+                                    if(songKey in added) Icon(Icons.Default.Check,tr("Adicionada","Added"))
+                                    else Icon(Icons.Default.AddCircle,tr("Adicionar","Add"))
+                                } })
                         }
                     }
+                    OutlinedTextField(query,{ query=it; error=null },Modifier.fillMaxWidth().padding(vertical=10.dp),
+                        shape=androidx.compose.foundation.shape.CircleShape,singleLine=true,
+                        leadingIcon={ Icon(Icons.Default.Search,null) },
+                        placeholder={ Text(tr("O que gostaria de adicionar?","What would you like to add?")) })
                 } else {
                     if (rows.isEmpty()) Text(tr("Adicione faixas da biblioteca.", "Add tracks from your library."))
                     if (selected.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
@@ -282,11 +385,6 @@ internal fun PlaylistEditor(session: Session, list: MusicList?, rows: List<Playl
                     }
                 }
             }, confirmButton = { TextButton({ targets = null }) { Text(tr("Voltar", "Back")) } })
-        }
-        prompt?.let { action ->
-            AlertDialog({ prompt = null }, title = { Text(action.label) },
-                confirmButton = { Button({ prompt = null; action.run() }) { Text(tr("Confirmar", "Confirm")) } },
-                dismissButton = { TextButton({ prompt = null }) { Text(tr("Cancelar", "Cancel")) } })
         }
     }
 }

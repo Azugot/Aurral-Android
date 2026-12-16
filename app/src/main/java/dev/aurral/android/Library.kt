@@ -354,6 +354,8 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
                                 if (screen.parent?.artist == false && screen.tracks.isNotEmpty()) item {
                                     Box(Modifier.padding(horizontal = 16.dp)) { downloadButton() }
                                 }
+                                if(!disconnected && !offline && (screen.mix!=null || screen.parent?.artist==false) && screen.next==null)
+                                    item { RequestCollection(screen,model) }
                                 if (collection != null) item {
                                     Column(Modifier.fillMaxWidth().padding(16.dp),horizontalAlignment = Alignment.CenterHorizontally) {
                                         DownloadArt(collection.tracks,Modifier.widthIn(max = 230.dp).fillMaxWidth(.58f).aspectRatio(1f))
@@ -381,11 +383,23 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
                                     if (index<0) {
                                         val row=screen.entries[-index-1]
                                         Row(Modifier.fillMaxWidth().heightIn(min=62.dp).padding(horizontal=16.dp)
-                                            .graphicsLayer { alpha=.43f }.semantics { disabled() },
+                                            .graphicsLayer { alpha=.58f },
                                             verticalAlignment=Alignment.CenterVertically) {
                                             Icon(painterResource(R.drawable.ic_notes),null,Modifier.size(44.dp).padding(9.dp))
-                                            Column(Modifier.padding(start=12.dp)) {
+                                            Column(Modifier.padding(start=12.dp).weight(1f)) {
                                                 ItemTitle(row.title,row.artist.ifBlank { tr("Indisponível","Unavailable") })
+                                            }
+                                            if (!disconnected && !offline && row.artist.isNotBlank()) {
+                                                var confirmSong by remember(row) { mutableStateOf(false) }
+                                                IconButton({confirmSong=true},enabled="request:"+row.id !in pending) {
+                                                    Icon(Icons.Default.Add,tr("Solicitar faixa","Request song"))
+                                                }
+                                                if(confirmSong) AlertDialog({confirmSong=false},title={Text(tr("Solicitar faixa","Request song"))},
+                                                    text={Text(row.title+" · "+row.artist)},confirmButton={TextButton({
+                                                        confirmSong=false
+                                                        model.requestSong(row,screen.parent?.title.orEmpty(),if(screen.parent!=null) row.id.toLongOrNull() else null)
+                                                    }) { Text(tr("Solicitar","Request")) }},
+                                                    dismissButton={TextButton({confirmSong=false}) { Text(tr("Cancelar","Cancel")) }})
                                             }
                                         }
                                         return@items

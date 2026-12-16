@@ -20,6 +20,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.*
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.window.*
+import androidx.compose.ui.input.pointer.*
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.draw.alpha
 
 @Composable
 internal fun Deck(song: Track, playing: Boolean, position: Long, duration: Long, seekable: Boolean,
@@ -39,6 +42,8 @@ internal fun Deck(song: Track, playing: Boolean, position: Long, duration: Long,
     val index = lines?.lineAt(position) ?: -1
     val current = lines?.getOrNull(index)?.value.orEmpty()
     val cover = if (song.albumId > 0) albumImage(song.albumId,720) else song.cover
+    var lastTouch by remember { mutableLongStateOf(0L) }
+    var visible by remember { mutableStateOf(true) }
     SlidingPanel { panel, exit ->
     val accent = MaterialTheme.colorScheme.primary
     fun back() {
@@ -51,10 +56,25 @@ internal fun Deck(song: Track, playing: Boolean, position: Long, duration: Long,
         }
     }
     Dialog(::back, DialogProperties(usePlatformDefaultWidth=false,decorFitsSystemWindows=false)) {
+        val focused=LocalWindowInfo.current.isWindowFocused
+        LaunchedEffect(full,options,focused,lastTouch,lyricsOnly) {
+            visible=true
+            if(full && focused && !options && !lyricsOnly) {
+                kotlinx.coroutines.delay(5000)
+                visible=false
+            }
+        }
+        val opacity by animateFloatAsState(if(visible) 1f else 0f,tween(300),label="Toolbar")
         if (lyricsOnly) {
             Dialog({ lyricsOnly=false },DialogProperties(usePlatformDefaultWidth=false,decorFitsSystemWindows=false)) {
                 Immersive()
-                Surface(Modifier.fillMaxSize(),color=Color.Black,contentColor=Color.White) {
+                val tones=coverColors(song.cover)
+                var entered by remember { mutableStateOf(false) }
+                LaunchedEffect(Unit) { entered=true }
+                val reveal by animateFloatAsState(if(entered) 1f else 0f,tween(360),label="Lyrics")
+                Surface(Modifier.fillMaxSize().graphicsLayer { alpha=reveal;translationY=size.height*.12f*(1-reveal) }
+                    .background(Brush.verticalGradient(listOf(lerp(tones.first,Color.Black,.53f),lerp(tones.second,Color.Black,.78f),Color.Black))),
+                    color=Color.Transparent,contentColor=Color.White) {
                     Column(Modifier.safeDrawingPadding().padding(horizontal=20.dp)) {
                         Row(verticalAlignment=Alignment.CenterVertically) {
                             Text(song.title,Modifier.weight(1f),maxLines=1,overflow=TextOverflow.Ellipsis)
@@ -69,7 +89,18 @@ internal fun Deck(song: Track, playing: Boolean, position: Long, duration: Long,
             }
         }
         if (full) Immersive()
-        AnimatedContent(full to showQueue,modifier=panel.fillMaxSize(),transitionSpec={
+        AnimatedContent(full to showQueue,modifier=panel.fillMaxSize().pointerInput(full) {
+            if(full) awaitPointerEventScope {
+                while(true) {
+                    val event=awaitPointerEvent(PointerEventPass.Initial)
+                    if(!visible && event.changes.any { it.position.y < 100.dp.toPx() }) {
+                        event.changes.forEach { it.consume() }
+                    }
+                    lastTouch=android.os.SystemClock.elapsedRealtime()
+                    visible=true
+                }
+            }
+        },transitionSpec={
             when {
                 targetState.first != initialState.first -> fadeIn(tween(290)) togetherWith fadeOut(tween(220))
                 targetState.second -> slideInVertically(tween(290)) { it } togetherWith fadeOut(tween(220))
@@ -135,7 +166,7 @@ internal fun Deck(song: Track, playing: Boolean, position: Long, duration: Long,
                         }
                     }
                     Column(Modifier.safeDrawingPadding().padding(horizontal=18.dp),horizontalAlignment=Alignment.CenterHorizontally) {
-                        Row(Modifier.playerSwipe(up={showQueue=true},down=::back),verticalAlignment=Alignment.CenterVertically) {
+                        Row(Modifier.alpha(if(immersive) opacity else 1f).playerSwipe(up={showQueue=true},down=::back),verticalAlignment=Alignment.CenterVertically) {
                             if(!immersive) IconButton(::back) { Icon(Icons.Default.KeyboardArrowDown,tr("Voltar", "Back")) }
                             if(!immersive) Text(if(queueVisible) tr("A seguir", "Up next") else tr("Tocando agora", "Now playing"),Modifier.weight(1f),textAlign=TextAlign.Center,fontWeight=FontWeight.Bold)
                             else Spacer(Modifier.weight(1f))
@@ -177,8 +208,8 @@ internal fun Deck(song: Track, playing: Boolean, position: Long, duration: Long,
                                         }
                                     }
                                 }
-                                if (!flipped) Text(current.ifBlank { if (lines.isNullOrEmpty()) "" else tr("Toque na capa para ver a letra","Tap the cover for lyrics") },
-                                    Modifier.fillMaxWidth().clickable { flipped=!flipped }.padding(vertical=9.dp),
+                                Text(if(flipped) "" else current.ifBlank { if (lines.isNullOrEmpty()) "" else tr("Toque na capa para ver a letra","Tap the cover for lyrics") },
+                                    Modifier.fillMaxWidth().clickable(enabled=!flipped) { flipped=true }.padding(vertical=9.dp),
                                     textAlign=TextAlign.Center,minLines=2,maxLines=2,overflow=TextOverflow.Ellipsis,fontSize=14.sp,fontWeight=FontWeight.SemiBold)
                                 title()
                                 progress()

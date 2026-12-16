@@ -8,6 +8,7 @@ import okhttp3.Request
 import org.json.JSONObject
 
 internal class Offline(root: File, private val session: Session, context: android.content.Context? = null) {
+    private val assets = (context as? Aurral)?.api?.assets
     private val shared = context?.let { SharedMusic(it) }
     private fun audio(dir: File): File {
         val pointer = File(dir,"shared")
@@ -19,9 +20,11 @@ internal class Offline(root: File, private val session: Session, context: androi
             if (shared?.exists(file) == false) 0 else File(dir,"bytes").readText().toLong()
         } else file.length()
     }
+    fun repair() = shared?.repair(folder)==true
     suspend fun migrate(progress:(Int,Int)->Unit) = withContext(Dispatchers.IO) {
-        if (folder.listFiles().orEmpty().none { File(it,"audio").exists() }) return@withContext
-        val legacy=list().filter { File(entry(it.first),"audio").exists() }
+        repair()
+        if (folder.listFiles().orEmpty().none { !File(it,"organized").exists() }) return@withContext
+        val legacy=list().filter { !File(entry(it.first),"organized").exists() }
         legacy.forEachIndexed { i,(song,_) ->
             progress(i+1,legacy.size)
             val dir = entry(song)
@@ -29,7 +32,7 @@ internal class Offline(root: File, private val session: Session, context: androi
             if (old.isFile && !File(dir,"shared").exists()) {
                 File(dir,"bytes").writeText(old.length().toString())
                 shared?.publish(dir,song,old)
-            }
+            } else if(File(dir,"shared").exists()) shared?.move(dir,song,organizeOnly=true)
         }
     }
     private val owner = MessageDigest.getInstance("SHA-256")
@@ -73,9 +76,9 @@ internal class Offline(root: File, private val session: Session, context: androi
             track to size
         }.getOrNull() }.sortedBy { it.first.title.lowercase() }
 
-    suspend fun download(api: AurralApi, session: Session, song: Track, kbps: Int? = null) = withContext(Dispatchers.IO) {
+    suspend fun download(api: AurralApi, session: Session, song: Track, kbps: Int? = null, replace:Boolean=false) = withContext(Dispatchers.IO) {
         val destination = entry(song)
-        if (destination.exists()) {
+        if (!replace && destination.exists()) {
             if (size(destination)>0) return@withContext
             destination.deleteRecursively()
         }
@@ -103,7 +106,21 @@ internal class Offline(root: File, private val session: Session, context: androi
                 }
                 if (audio.length() == 0L || (body.contentLength() > 0 && audio.length() != body.contentLength())) throw IOException()
             }
-            if (kbps != null) compactAudio(File(temp,"audio"),kbps)
+            if (kbps != null) {
+                val delta=compactAudio(File(temp,"audio"),kbps,song,{api.assets?.tagCover(song)})
+                if(replace && delta==0L) throw IOException(tr("Não foi possível reduzir o original.","Could not reduce the original."))
+            }
+            if(replace) {
+                val source=File(temp,"audio")
+                val length=source.length()
+                val pointer=File(destination,"shared")
+                val before=if(pointer.exists()) pointer.mediaUri() else null
+                shared!!.publish(destination,song,source)
+                check(pointer.exists() && pointer.mediaUri()!=before)
+                File(destination,"bytes").writeText(length.toString())
+                File(destination,"audio").delete()
+                return@withContext
+            }
             File(temp,"song").writeText(JSONObject().put("id",song.id).put("albumId",song.albumId)
                 .put("job",song.job).put("history",song.recordHistory)
                 .put("artwork",artworkUrl(session.url,song.artwork)?.encodedPath)
@@ -120,7 +137,7 @@ internal class Offline(root: File, private val session: Session, context: androi
     suspend fun compress(song: Track, kbps: Int, skipped: (Skip) -> Unit) = withContext(Dispatchers.IO) {
         val dir = entry(song)
         val file = audio(dir)
-        if (file.name != "shared") compactAudio(file,kbps,skipped)
+        if (file.name != "shared") compactAudio(file,kbps,song,{assets?.tagCover(song)},skipped)
         else {
             val bytes = File(dir,"bytes")
             val delta = shared!!.compress(file,song,kbps,skipped)

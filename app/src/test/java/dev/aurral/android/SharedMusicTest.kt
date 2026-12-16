@@ -25,7 +25,7 @@ class SharedMusicTest {
         val provider=object:ContentProvider() {
             override fun onCreate()=true
             override fun insert(uri:Uri,values:ContentValues?):Uri {
-                assertEquals("Download/Aurral/",values?.getAsString(MediaStore.MediaColumns.RELATIVE_PATH))
+                assertEquals("Download/Aurral/Singles/",values?.getAsString(MediaStore.MediaColumns.RELATIVE_PATH))
                 assertEquals("audio/mpeg",values?.getAsString(MediaStore.MediaColumns.MIME_TYPE))
                 return ContentUris.withAppendedId(uri,22)
             }

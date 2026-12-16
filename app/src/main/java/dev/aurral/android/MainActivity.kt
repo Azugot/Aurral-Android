@@ -42,12 +42,12 @@ private val palette = lightColorScheme(
 internal val night = darkColorScheme(
     primary = Color(0xFFDBD7F8), onPrimary = Color(0xFF302D46),
     secondary = Color(0xFFD1CDE7), secondaryContainer = Color(0xFF413D59),
-    onSecondaryContainer = Color(0xFFF4F1FF), background = Color(0xFF211E16),
-    surface = Color(0xFF211E16), surfaceVariant = Color(0xFF353126),
-    surfaceContainer = Color(0xFF29251D), surfaceContainerHigh = Color(0xFF322E26),
-    surfaceContainerHighest = Color(0xFF403B32), onSurfaceVariant = Color(0xFFBEB9C9),
+    onSecondaryContainer = Color(0xFFF4F1FF), background = Color(0xFF1C1C1C),
+    surface = Color(0xFF1C1C1C), surfaceVariant = Color(0xFF323232),
+    surfaceContainer = Color(0xFF252525), surfaceContainerHigh = Color(0xFF303030),
+    surfaceContainerHighest = Color(0xFF393939), onSurfaceVariant = Color(0xFFBEB9C9),
     onBackground = Color(0xFFE8E4F6), onSurface = Color(0xFFE8E4F6),
-    outline = Color(0xFF9F9AA9), outlineVariant = Color(0xFF585347)
+    outline = Color(0xFF9F9AA9), outlineVariant = Color(0xFF545454)
 )
 
 class MainActivity : ComponentActivity() {
@@ -61,6 +61,10 @@ class MainActivity : ComponentActivity() {
         )
         setContent {
             val model: LibraryModel = viewModel()
+            androidx.lifecycle.compose.LifecycleResumeEffect(model) {
+                model.checkMovedFiles()
+                onPauseOrDispose { }
+            }
             val screen by model.screen.collectAsStateWithLifecycle()
             var dark by remember { mutableStateOf(prefs.getBoolean("dark",true)) }
             SideEffect {

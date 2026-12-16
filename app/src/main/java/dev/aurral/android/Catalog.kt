@@ -4,7 +4,7 @@ import okhttp3.HttpUrl
 import org.json.JSONArray
 import org.json.JSONObject
 
-data class CardItem(val id: Long, val title: String, val subtitle: String = "", val artist: Boolean = false, val releaseType: String = "") {
+data class CardItem(val id: Long, val title: String, val subtitle: String = "", val artist: Boolean = false, val releaseType: String = "", val groupId:String="") {
     fun image(width: Int = 240): String =
         "api/library/${if (artist) "artists" else "albums"}/$id/cover?w=$width"
 }
@@ -42,7 +42,7 @@ internal fun JSONObject.albumCards(): List<CardItem> {
     val names = objects("artists").associate { it.optLong("id") to it.text("name") }
     return objects("albums").map {
         CardItem(it.getLong("id"), it.text("title"), names[it.optLong("artistId")] ?: it.text("albumArtist"),
-            releaseType = it.text("releaseType").ifBlank { it.text("albumType") }.ifBlank { it.text("primaryType") })
+            groupId=it.text("releaseGroupMbid"),releaseType = it.text("releaseType").ifBlank { it.text("albumType") }.ifBlank { it.text("primaryType") })
     }
 }
 
@@ -117,7 +117,7 @@ suspend fun AurralApi.searchResults(session: Session, query: String, local: Bool
     }
     if (local) return Results(playable,
         albums.filter { it.optLong("libraryId") > 0 }.map {
-            CardItem(it.getLong("libraryId"), it.text("title"), it.text("artistName"),releaseType = it.text("releaseType"))
+            CardItem(it.getLong("libraryId"), it.text("title"), it.text("artistName"),groupId=it.text("releaseGroupMbid"),releaseType = it.text("releaseType"))
         },
         artists.filter { it.optLong("libraryId") > 0 }.map {
             CardItem(it.getLong("libraryId"), it.text("name"), artist = true)

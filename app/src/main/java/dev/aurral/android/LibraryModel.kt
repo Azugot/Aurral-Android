@@ -472,13 +472,23 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
         val page = app.api.library(session, current.query, current.next ?: 1,
             current.favorites, current.kind, current.parent, current.genre, current.sort)
         state.value = state.value.copy(
-            busy = false,
+            busy = current.parent?.artist==false && page.hasMore,
+            parent = current.parent?.let { if (!it.artist && it.groupId.isBlank()) it.copy(groupId=page.album?.groupId.orEmpty()) else it },
             tracks = (state.value.tracks + page.tracks).distinctBy { it.id },
             entries = current.entries + page.entries,
             cards = (current.cards + page.cards).distinctBy { it.id },
             next = if (page.hasMore) page.number + 1 else null
         )
-        if (current.parent?.artist==false && !page.hasMore) snapshot(state.value)
+        if(current.parent?.artist==false) {
+            if(page.hasMore && page.number==(current.next ?: 1)) {
+                load()
+            } else {
+                val loaded=state.value
+                val result=secondary { app.api.completeAlbum(session,loaded) }
+                if(result!=null) state.compareAndSet(loaded,result)
+                snapshot(state.value)
+            }
+        }
     }
 
     private suspend fun <T> secondary(block: suspend () -> T): T? = try {
@@ -505,6 +515,38 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
             } finally {
                 if (app.session === session) sending.value -= key
             }
+        }
+    }
+
+    fun requestMissing(page:Screen) = submit("collection-request") { session ->
+        var queued=0
+        var existing=0
+        var failed=0
+        for(row in page.missingTracks()) {
+            if(app.session!==session) return@submit null
+            try {
+                val result=app.api.requestOne(session,row,page.parent?.title.orEmpty(),if(page.parent!=null) row.id.toLongOrNull() else null)
+                when {
+                    result.optBoolean("alreadyOwned") || result.optBoolean("reused") -> existing++
+                    result.optBoolean("success") -> queued++
+                    else -> failed++
+                }
+            } catch(e:CancellationException) { throw e }
+            catch(e:Exception) {
+                if(e is HttpError && e.status in listOf(401,403,429)) throw e
+                failed++
+            }
+        }
+        tr("$queued solicitadas · $existing existentes · $failed falhas","$queued requested · $existing existing · $failed failed")
+    }
+
+    fun requestSong(row:PlaylistEntry,album:String,trackId:Long?) = submit("request:"+row.id) { session ->
+        val response=app.api.requestOne(session,row,album,trackId)
+        when {
+            response.optBoolean("alreadyOwned") -> tr("Já está na biblioteca.","Already in your library.")
+            response.optBoolean("reused") -> tr("Já está na fila.","Already queued.")
+            response.optBoolean("success") -> tr("Faixa solicitada","Track requested")+" · "+row.title
+            else -> throw IOException()
         }
     }
 
@@ -585,6 +627,40 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
     }
 
     val compressionReport = MutableStateFlow("")
+    fun changeQuality(track:Track,rate:Int?,local:Boolean) {
+        val session=app.session ?: return
+        if(batch?.isActive==true || downloads.isNotEmpty()) {
+            notices.trySend(tr("Aguarde os downloads.","Wait for downloads to finish."))
+            return
+        }
+        batch=viewModelScope.launch {
+            progress.value=tr("Alterando qualidade","Changing quality")+" · "+track.title
+            try {
+                val files=Offline(app.noBackupFilesDir,session,app)
+                val song=withContext(Dispatchers.IO) {
+                    val songs=files.list().map { it.first }
+                    songs.find { it.key==track.key } ?: songs.first { track.id>0 && it.id==track.id }
+                }
+                if(local) {
+                    var reason=Skip.CODEC
+                    if(files.compress(song,requireNotNull(rate)){reason=it}<=0) {
+                        notices.send(reason.label)
+                        return@launch
+                    }
+                } else files.download(app.api,session,song,rate,replace=true)
+                notices.send(tr("Qualidade atualizada","Quality updated")+" · "+song.title)
+            } catch(e:CancellationException) { throw e }
+            catch(e:Exception) { notices.send(tr("Falha ao alterar a qualidade.","Could not change audio quality.")) }
+            finally {
+                progress.value=""
+                if(app.session===session) {
+                    withContext(kotlinx.coroutines.NonCancellable) { updateGroups(session) }
+                    if(state.value.kind=="offline") refresh()
+                }
+            }
+        }
+    }
+
     fun compressDownloads() {
         val session = app.session ?: return
         if (batch?.isActive == true || downloads.isNotEmpty()) {
@@ -618,6 +694,18 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
                     tabs.remove(Tab.LIBRARY)
                     if (state.value.kind == "offline") refresh()
                 }
+            }
+        }
+    }
+
+    fun checkMovedFiles() {
+        val session=app.session ?: return
+        if(batch?.isActive==true || downloads.isNotEmpty()) return
+        viewModelScope.launch {
+            val fixed=withContext(Dispatchers.IO) { runCatching { Offline(app.noBackupFilesDir,session,app).repair() }.getOrDefault(false) }
+            if(fixed && app.session===session) {
+                updateGroups(session)
+                if(state.value.kind=="offline") refresh()
             }
         }
     }

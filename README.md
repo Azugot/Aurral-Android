@@ -35,13 +35,15 @@ Synced imports follow their source. An owner can stop syncing before editing tra
 
 ## Offline listening
 
-Music is saved to **Download/Aurral** by default. Under **Account → Storage → Choose folder**, select or create a folder such as **Internal storage → Aurral**. Tap **Move existing downloads** to move existing files too. Use a local folder visible to your other music players. On Android 8 and 9, allow storage access. Existing supported downloads migrate on startup. Each track needs temporary free space while it moves. Unrecognized formats stay private. Removing a download from Aurral also deletes the shared file used by other players.
+Music is saved to **Download/Aurral/<album>** by default. Tracks without an album go in **Singles**. The same layout applies in a custom folder. When a file goes missing, Aurral checks subfolders for a unique match by filename suffix and file size. Keep the suffix if you move a song. Under **Account → Storage → Choose folder**, select or create a folder such as **Internal storage → Aurral**. Tap **Move existing downloads** to move existing files too. Use a local folder visible to your other music players. On Android 8 and 9, allow storage access. Existing supported downloads migrate on startup. Each track needs temporary free space while it moves. Unrecognized formats stay private. Removing a download from Aurral also deletes the shared file used by other players.
 
 Use **Save offline** on a track or the download button on an album or playlist. A circled arrow marks music available on the phone. Select **Offline** in Library and narrow the results to albums, playlists or tracks. Clear the Downloads filter while disconnected to see previously opened collections, including those without local audio. Dimmed songs are skipped in playback. Long-press a cover or tap its three dots for queue, download and sharing options. Owners can rename editable playlists. Downloaded playlists are snapshots. To pick up later edits, remove the local collection and download it again while connected.
 
+While online, open an album, EP, single or playlist and choose **Request missing tracks** to send the missing songs to your Aurral server. Review the count before confirming. Tap **+** next to a dimmed song to request it individually. Your account needs the server’s `addAlbum` permission. The app can only identify tracks returned by the server or its release catalog. Server requests are separate from saving files to your phone.
+
 Under **Account → Storage**, enable **Save space** to convert new downloads to AAC on the phone. Choose 64, 96, 128 or 192 kbps. At 96 kbps, four minutes of audio use roughly 2.9 MB before container overhead. Conversion is lossy and savings depend on the original file.
 
-**Compress existing downloads** uses the selected bitrate. The app verifies each replacement and keeps the original local file when conversion fails or saves no space. To restore server quality, disable compression and download again. Server files are unchanged.
+**Compress existing downloads** uses the selected bitrate. The app verifies each replacement and keeps the original local file when conversion fails or saves no space. For one song, open **⋮ → Download quality**. Compress the local file to save space, re-encode from a fresh server original to increase the bitrate, or restore the original. New AAC files include common tags and available cover art. To recover tags lost in an earlier conversion, re-encode from the server original. Server files are unchanged.
 
 ## Private networks and troubleshooting
 
@@ -81,3 +83,5 @@ The Android client is released under [The Unlicense](LICENSE). Thanks to the [Au
 The app uses jFLAC 1.5.2 under the LGPL. The [license and library source archive](app/src/main/assets/licenses) ship with the app. To rebuild with another compatible version, change the `org.jflac:jflac-codec` dependency in `app/build.gradle.kts` and run `./gradlew assembleDebug`.
 
 The interface uses [Plus Jakarta Sans](app/src/main/assets/licenses/plusjakartasans.txt) and [Mona Sans](app/src/main/assets/licenses/monasans.txt), bundled under the SIL Open Font License for offline use.
+
+The launcher icon comes from [Aurral v3.4.0](https://github.com/lklynet/aurral/blob/v3.4.0/frontend/public/icons/aurral-icon-512.png).

@@ -101,6 +101,14 @@ internal class Assets(private val app: Aurral, val session: Session) {
         }
         lines
     }
+    fun tagCover(song:Track):ByteArray? {
+        val url=artworkUrl(session.url,if(song.albumId>0) albumImage(song.albumId,480) else song.cover) ?: return null
+        return read(picture(url)) ?: runCatching {
+            art.newCall(Request.Builder().url(url).build()).execute().use {
+                if(it.isSuccessful) it.peekBody(4194305).bytes().takeIf { data -> data.size in 1..4194304 } else null
+            }
+        }.getOrNull()
+    }
     suspend fun pin(song: Track) = withContext(Dispatchers.IO) {
         val url = artworkUrl(session.url,if (song.albumId > 0) albumImage(song.albumId,480) else song.cover)
         if (url != null && !picture(url).exists()) runCatching {

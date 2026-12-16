@@ -66,9 +66,26 @@ internal fun TrackActions(track: Track, saved: Boolean, saving: Boolean, dismiss
     enqueue: (Boolean) -> Unit, add: () -> Unit, offline: () -> Unit) {
     val context = LocalContext.current
     val options = LocalTrackOptions.current
+    val keys=LocalDownloads.current
+    val downloaded=saved || track.key in keys || track.id>0 && track.id.toString() in keys
+    var quality by remember { mutableStateOf(false) }
     var info by remember { mutableStateOf(false) }
     Actions(dismiss) {
-        if (info) {
+        if(quality && options!=null) {
+            val initial by options.model.quality.collectAsState()
+            var rate by remember { mutableIntStateOf(initial) }
+            val disconnected by options.model.disconnected.collectAsState()
+            Text(track.title,Modifier.padding(20.dp),style=headingStyle(21))
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly) {
+                downloadRates.forEach { n -> FilterChip(rate==n,{rate=n},{Text("$n kbps")}) }
+            }
+            Action(R.drawable.ic_tune,tr("Compactar arquivo local","Compress local file")) { dismiss();options.model.changeQuality(track,rate,true) }
+            if(!disconnected) {
+                Action(R.drawable.ic_download,tr("Baixar original e converter","Re-encode from server original")) { dismiss();options.model.changeQuality(track,rate,false) }
+                Action(R.drawable.ic_download,tr("Restaurar original","Restore server original")) { dismiss();options.model.changeQuality(track,null,false) }
+            }
+            Action(R.drawable.ic_back_line,tr("Voltar","Back")) {quality=false}
+        } else if (info) {
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Cover(track.cover, Modifier.size(112.dp))
                 Text(track.title, style = headingStyle(24))
@@ -97,6 +114,7 @@ internal fun TrackActions(track: Track, saved: Boolean, saving: Boolean, dismiss
             }
             Action(R.drawable.ic_info_line, tr("Ver informações", "View info"), nested = true) { info = true }
             ActionDivider()
+            if(downloaded && options!=null) Action(R.drawable.ic_tune,tr("Qualidade do download","Download quality"),true) {quality=true}
             Action(R.drawable.ic_download, when {
                 saved -> tr("Remover do aparelho", "Remove from device")
                 saving -> tr("Cancelar download local", "Cancel local download")
@@ -106,7 +124,7 @@ internal fun TrackActions(track: Track, saved: Boolean, saving: Boolean, dismiss
     }
 }
 
-internal enum class EditSection { TRACKS, DETAILS, SYNC, MANAGE, DELETE }
+internal enum class EditSection { TRACKS, ADD, DETAILS, SYNC, MANAGE, DELETE }
 
 @Composable
 internal fun PlaylistActions(list: MusicList, session: Session, online: Boolean, hasTracks: Boolean, dismiss: () -> Unit,
@@ -126,6 +144,7 @@ internal fun PlaylistActions(list: MusicList, session: Session, online: Boolean,
         }
         if (online && !list.flow && list.browse.isEmpty()) {
             fun open(section: EditSection) { dismiss(); edit(section) }
+            if (!list.synced) Action(0,tr("Adicionar músicas","Add songs"),true) { open(EditSection.ADD) }
             if (owner) Action(R.drawable.ic_pencil, tr("Editar detalhes", "Edit details")) { open(EditSection.DETAILS) }
             ActionDivider()
             if (list.synced && owner) Action(R.drawable.ic_clock, tr("Sincronização automática", "Auto-sync"), true) { open(EditSection.SYNC) }
