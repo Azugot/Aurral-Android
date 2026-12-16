@@ -1,12 +1,29 @@
-# Aurral Android
+<p align="center">
+  <img src="docs/aurral-icon.png" width="112" height="112" alt="Aurral logo">
+</p>
+
+<h1 align="center">Aurral Android</h1>
+
+<p align="center">A native Android player for your self-hosted Aurral music library.</p>
+
+<p align="center">
+  <a href="https://github.com/Azugot/Aurral-Android/releases">Download APK</a> ·
+  <a href="#screenshots">Screenshots</a> ·
+  <a href="#features">Features</a> ·
+  <a href="https://github.com/Azugot/Aurral-Android/issues">Report an issue</a>
+</p>
 
 > I wanted to use Aurral on my phone, but I didn’t want it to be a web app. I also wanted it to be an offline player, so here we are.
 
-A native Android music player for [Aurral](https://github.com/lklynet/aurral). Stream your own library, take albums and playlists offline, and control playback on another device signed into the same account.
+Requires **Android 8.0 or later** and an account on an Aurral server. The client targets the [Aurral 3.4.0 API v2 contract](https://github.com/lklynet/aurral/blob/v3.4.0/docs/src/content/docs/api/app-contract.mdx).
 
-[Download a build](https://github.com/Azugot/Aurral-Android/releases) · [Build status](https://github.com/Azugot/Aurral-Android/actions/workflows/android.yml) · [Report a bug](https://github.com/Azugot/Aurral-Android/issues)
+## Screenshots
 
-This independent project is in development. It targets **Android 8.0 or later** and the [Aurral 3.4.0 API v2 contract](https://github.com/lklynet/aurral/blob/v3.4.0/docs/src/content/docs/api/app-contract.mdx). You need an Aurral server and an account for the initial connection.
+Screenshots of the Android app in English, using a sample library. The app also supports Brazilian Portuguese.
+
+| Library overview | Playlist | Now playing | Listening profile |
+| :---: | :---: | :---: | :---: |
+| <img src="docs/screenshots/overview.png" width="190" alt="Library with genre shortcuts and album shelves"> | <img src="docs/screenshots/playlist.png" width="190" alt="Playlist with playback actions and track availability"> | <img src="docs/screenshots/player.png" width="190" alt="Expanded player with track details, lyrics and playback controls"> | <img src="docs/screenshots/profile.png" width="190" alt="Listening profile with period filters, top tracks and stats"> |
 
 ## Getting started
 
@@ -18,25 +35,31 @@ This independent project is in development. It targets **Android 8.0 or later** 
 
 **Updating an installation** — The automated builds use debug signing. Android requires the same signing certificate for an in-place update. If Android reports a package conflict, check the build source before uninstalling. Signing out clears Aurral’s private download index. Shared files stay in the selected download folder. Keep the app installed to migrate older private downloads.
 
-## Listening and managing music
+## Features
 
-| Area | What you can do |
-| --- | --- |
-| Discover and Search | Browse Made for You mixes and editorial playlists. Tap the sliders in Discover to reorder or hide sections on this device. Search the library and catalog, then request missing albums. |
-| Library | Start in Overview for genre shortcuts, album shelves and library playback. Switch between list and grid views, sort collections, favorite tracks and browse downloaded items. |
-| More → Flows | Create or edit a flow. Set track counts by source, choose weekdays and an hourly server time, filter by year or tags, run it or save a fixed playlist. Review the warning before disabling or deleting a flow because Aurral can remove its tracks on the server. |
-| More → Profile | Compare your top artists, albums, tracks and listening patterns over 30 days, six months or all time. Charts depend on the data available from your server. |
-| Playlists | Create a playlist, add tracks from a song menu, or tap the pencil to search, reorder, remove or move selections. Open the playlist menu to queue or share a link that requires access to your server. Owners can rename lists, manage collaborators, adjust sync and history, and change artwork. |
-| Now Playing | Manage the queue, start radio, toggle autoplay and tap the cover to see lyrics. Tap the title in the expanded player to open its album, EP or single. Tap the artist to open their page or pick a collaborator. Artist lists depend on the credits supplied by the server. Tap the music notes button for full-screen lyrics. Use full screen for Minimal or Tabbed layouts with Chill, Beat or a black background. Beat uses local audio. |
-| Devices | Select a remote player to control it. You can also move a remote queue to a second remote device. Use **Move playback** to replace the destination queue and transfer playback. Enable incoming control under **Settings → Server** while the app is open. |
-| Activity | Follow server downloads and review pending files when your account has permission. |
-| Appearance | Choose light, dark or OLED, change accent colors, or match the current artwork. |
+### Find and organize music
 
-Synced imports follow their source. An owner can stop syncing before editing tracks manually. Deleting a playlist in the app keeps the server’s audio files. The server may take a moment to apply queued changes. Refresh the list if necessary.
+- **Discover** shows personalized mixes, editorial playlists, suggested artists, new releases and listening history when available. Use the sliders to reorder or hide Discover sections.
+- **Library** brings together albums, EPs, singles, artists, tracks, playlists and favorites. Start in Overview for genre shortcuts and album shelves. Switch between grid and list views and change the sort order. Use the three-dot menu or long-press a collection to open its actions.
+- **Search and requests** cover your library and the server catalog. Request an individual missing track or the missing tracks in an album, EP, single or playlist. Follow progress in Activity. Available results and request actions depend on your server and account permissions.
+- **Playlists** can be created, renamed, shared and downloaded. Add tracks through the song menu or search your library, recent plays and suggestions in the playlist editor. Hold and drag tracks to reorder them, or select tracks to remove or move them. Owners can change artwork, collaborators, sync and listening history settings. A synced import follows its source until an owner stops syncing.
+- **Flows** live under **More → Flows**. Set track counts by recommendation source, tune deeper cuts, filter by artists, tags and release years, and choose the weekdays and server time. Run a flow immediately, enable automatic server downloads, show it in Library or save the results as a static playlist. Disabling or deleting a flow can remove its tracks on the server and requires confirmation.
+- **Pull to refresh** by pulling down from the top and releasing with the spinner visible. Reverse the gesture before releasing to cancel.
 
-Pull down from the top of a list and release when the spinner appears to refresh. Reverse the gesture before releasing to cancel. Long-press and drag a track to change its position in the upcoming queue or while editing a playlist. Reordering a shuffled queue keeps the displayed order and turns off shuffle.
+### Listen and control playback
 
-Select **Blurred cover** in personalization to use the current artwork behind the regular player. Full-screen settings are independent. The app caches small and large artwork separately for each account. Android can reclaim cached files when space is low.
+- **Mini player and Now Playing** show artwork, download status and playback controls. Tap the mini player to expand it. Tap the song title to open its release, or tap the artist name to open their page. If several artists are credited, choose one from the artist picker.
+- **Queue and radio** let you play a track next, append it, jump to it, drag upcoming tracks to reorder them, or clear the upcoming queue. Reordering a shuffled queue keeps the displayed order and turns off shuffle. Use shuffle, repeat, autoplay or track radio to keep listening.
+- **Lyrics** appear beneath the artwork when available. Tap the cover to flip to the detailed view, or tap the music notes to open full-page lyrics. Synced lyrics follow playback.
+- **Full-screen player** offers Minimal and Tabbed layouts with Chill, Beat or black backgrounds. Beat uses local audio. The top controls fade after inactivity and return when you touch the screen.
+- **Playback devices** let you control an Aurral player on the same account. Use **Move playback** to transfer the current track, position and queue between Android and another player, or between two remote players. The transfer replaces the destination queue. Enable incoming control under **Settings → Server** while the Android app is open.
+
+### See your listening activity and personalize the app
+
+- **Activity** shows listening history and server download progress. Review pending files if your account has permission.
+- **Profile** compares top artists, albums and tracks across 30 days, six months and all time. Charts show genre, era, obscurity and listening patterns when the server has enough data.
+- **Appearance** includes light, dark and OLED themes, accent colors and artwork-based player backgrounds. Choose **Blurred cover** for a soft album-art background in the expanded player. Full-screen styles have their own settings.
+- **Artwork cache** stores small and large images separately for each account so previously loaded art can appear offline. Android can reclaim cached files when storage is low.
 
 ## Settings and streaming
 
@@ -74,7 +97,7 @@ Under **Settings → Offline listening**, enable **Save space** to convert new d
 - **Remote player missing** — Check that both devices use the same account and that your reverse proxy supports WebSockets.
 - **Session security** — Session credentials are encrypted using Android Keystore. Aurral 3.4.0 requires the session token in the WebSocket handshake URL for remote playback. Configure reverse proxies to omit query strings from access logs. If you sign out offline, revoke the session on your server as well.
 
-This release supports one account at a time. Direct OIDC login, Flow editing and Android Auto are not included. Lyrics, artwork, recommendations and review actions depend on server data and permissions.
+This release supports one account at a time. Direct OIDC login and Android Auto are not included. Lyrics, artwork, recommendations and review actions depend on server data and permissions.
 
 ## Build from source
 
