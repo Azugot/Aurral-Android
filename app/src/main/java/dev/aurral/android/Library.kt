@@ -43,7 +43,6 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
     var style by remember { mutableStateOf(PlayerStyle.entries.find { it.name == prefs.getString("style",null) } ?: PlayerStyle.BLACK) }
     var personalize by rememberSaveable { mutableStateOf(false) }
     val tints = remember { Tints(prefs) }
-    var storageOpen by rememberSaveable { mutableStateOf(false) }
     val kbps by model.quality.collectAsStateWithLifecycle()
     val compact by model.compact.collectAsStateWithLifecycle()
     val batch by model.progress.collectAsStateWithLifecycle()
@@ -74,7 +73,7 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
     var chosen by remember { mutableStateOf<Track?>(null) }
     var reload by remember { mutableIntStateOf(0) }
     var editing by remember { mutableStateOf(false) }
-    var accountOpen by remember { mutableStateOf(false) }
+    var settingsOpen by rememberSaveable { mutableStateOf(false) }
     var current by remember(player) { mutableStateOf(player?.currentMediaItem?.mediaId) }
     var localArt by remember(player) { mutableStateOf(player?.currentMediaItem?.song()?.cover.orEmpty()) }
     DisposableEffect(player) {
@@ -169,7 +168,7 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
             val compactHeader = !root || overview || discovering
             Row(Modifier.fillMaxWidth().padding(horizontal = if (compactHeader) 4.dp else 12.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                if ((browsing && !overview || offline && collection==null)) IconButton({accountOpen=true}) {
+                if ((browsing && !overview || offline && collection==null)) IconButton({settingsOpen=true}) {
                     Box(Modifier.size(34.dp).background(MaterialTheme.colorScheme.primary,androidx.compose.foundation.shape.CircleShape),
                         contentAlignment=Alignment.Center) {
                         Text(session.username.take(1).uppercase(),color=MaterialTheme.colorScheme.onPrimary,
@@ -213,7 +212,7 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
                 if (root && screen.kind == "lists" && !disconnected) IconButton({ editing = true }) {
                     Icon(Icons.Default.Add, tr("Nova playlist", "New playlist"))
                 }
-                if (root && !browsing && !compactHeader) IconButton({ accountOpen = true }) { Icon(Icons.Default.Person, tr("Conta", "Account")) }
+                if (root && !browsing && !compactHeader) IconButton({ settingsOpen = true }) { Icon(Icons.Default.Person, tr("Conta", "Account")) }
             }
             if (discovering) {
                 if(customize) CustomizeDiscover(layout,{ layout=it; layoutPrefs.edit().putString("layout",it.joinToString(",")).apply(); customize=false },{customize=false})
@@ -302,8 +301,8 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
                                 screen.parent?.let { parent ->
                                     item {
                                         Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                                            Cover(parent.image(640), Modifier.align(Alignment.CenterHorizontally)
-                                                .widthIn(max = 330.dp).fillMaxWidth(0.78f).aspectRatio(1f), parent.artist)
+                                            Cover(if (parent.id > 0) parent.image(640) else "", Modifier.align(Alignment.CenterHorizontally)
+                                                .widthIn(max = 330.dp).fillMaxWidth(0.78f).aspectRatio(1f), parent.artist, artistName = if (parent.artist) parent.title else "")
                                             Spacer(Modifier.height(16.dp))
                                             Text(parent.title, style = headingStyle(29))
                                             if (parent.subtitle.isNotBlank()) Text(parent.subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -413,7 +412,7 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
                                     }
                                 }
                                 items(screen.cards, key = { "c${it.id}" }) { ItemRow(it, model::open) }
-                                if (searching) catalogRows(screen, model, pending, requested) { confirm = it }
+                                if (searching || screen.kind == "artistCatalog") catalogRows(screen, model, pending, requested) { confirm = it }
                                 item {
                                     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
                                         when {
@@ -464,7 +463,7 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
                 more = false; remote = true; route.openPicker?.invoke()
             }
             ActionDivider()
-            Action(R.drawable.ic_tune, tr("Conta","Account"), true) { more = false; accountOpen = true }
+            Action(R.drawable.ic_tune, tr("Configurações","Settings"), true) { more = false; settingsOpen = true }
         }
         if (playlistMenu && screen.mix != null) PlaylistActions(screen.mix, session, !disconnected, screen.tracks.isNotEmpty(), { playlistMenu = false },
             { next -> if (screen.tracks.isNotEmpty()) queueTracks(screen.tracks, next) },
@@ -492,48 +491,43 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
                 confirmButton = { Button({ model.request(release); confirm = null }) { Text(tr("Solicitar", "Request")) } },
                 dismissButton = { TextButton({ confirm = null }) { Text(tr("Cancelar", "Cancel")) } })
         }
-        if (personalize) Appearance(theme, { style = it; prefs.edit().putString("style",it.name).apply() }, { personalize = false })
         val report by model.compressionReport.collectAsStateWithLifecycle()
         if (report.isNotEmpty()) AlertDialog({model.compressionReport.value=""},
             title={Text(tr("Resultado da compactação", "Compression results"))}, text={Text(report)},
             confirmButton={TextButton({model.compressionReport.value=""}) {Text(tr("Fechar", "Close"))}})
-        if (storageOpen) AlertDialog(onDismissRequest = { storageOpen = false },
-            title = { Text(tr("Armazenamento", "Storage")) },
-            text = {
-                Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                    Row(verticalAlignment=Alignment.CenterVertically) {
-                        Text(tr("Economizar espaço", "Save space"),Modifier.weight(1f),fontWeight=FontWeight.Bold)
-                        Switch(compact,model::setCompact)
-                    }
-                    DownloadFolder(batch.isEmpty()) { storageOpen=false; model.moveDownloads() }
-                    Text(if (compact) tr("Novos downloads em AAC a $kbps kbps.", "New downloads use AAC at $kbps kbps.") else tr("Novos downloads na qualidade do servidor.", "New downloads use server quality."))
-                    Text(tr("Qualidade da compactação", "Compression quality"),fontWeight=FontWeight.Bold)
-                    Column {
-                        downloadRates.forEach { rate ->
-                            val selected = rate == kbps
-                            val estimate = String.format(java.util.Locale.forLanguageTag("pt-BR"),"%.1f MB",rate*.03)
-                            Row(Modifier.fillMaxWidth().heightIn(min=48.dp)
-                                .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,RoundedCornerShape(12.dp))
-                                .clickable { model.setQuality(rate) }.padding(horizontal=10.dp),
-                                verticalAlignment=Alignment.CenterVertically) {
-                                RadioButton(selected,null)
-                                Text("$rate kbps",Modifier.weight(1f).padding(start=8.dp))
-                                Text(estimate,style=MaterialTheme.typography.bodyMedium)
-                            }
-                        }
-                    }
-                    Text(tr("Estimativa para 4 minutos de áudio. Taxas menores ocupam menos espaço e reduzem a qualidade.", "Estimate for four minutes of audio. Lower bitrates save space at the cost of audio quality."),style=MaterialTheme.typography.bodySmall)
-                    HorizontalDivider()
-                    Text(tr("Compactar os downloads atuais substitui cada cópia local após a verificação. Arquivos incompatíveis ou sem economia ficam como estão. Para recuperar a qualidade original, baixe novamente com a opção desligada.", "Compression replaces each local copy after verification. Unsupported files and files with no size savings stay unchanged. To restore original quality, turn off compression and download again."))
-                    OutlinedButton({ storageOpen=false; model.compressDownloads() },enabled=batch.isEmpty()) {
-                        Text(tr("Compactar downloads atuais · $kbps kbps", "Compress existing downloads · $kbps kbps"))
+        if (personalize) Appearance(theme, { style = it; prefs.edit().putString("style",it.name).apply() }, { personalize = false })
+        else if (settingsOpen) AppSettings(session, disconnected, receive, { receive = it },
+            profile = { settingsOpen = false; model.profile() }, compact = compact, rate = kbps,
+            appearance = { personalize = true }, dismiss = { settingsOpen = false },
+            signOut = { settingsOpen = false; model.signOut() }) {
+            Row(verticalAlignment=Alignment.CenterVertically) {
+                Text(tr("Economizar espaço", "Save space"),Modifier.weight(1f),fontWeight=FontWeight.Bold)
+                Switch(compact,model::setCompact)
+            }
+            DownloadFolder(batch.isEmpty()) { settingsOpen=false; model.moveDownloads() }
+            Text(if (compact) tr("Novos downloads em AAC a $kbps kbps.", "New downloads use AAC at $kbps kbps.") else tr("Novos downloads na qualidade do servidor.", "New downloads use server quality."))
+            Text(tr("Qualidade da compactação", "Compression quality"),fontWeight=FontWeight.Bold)
+            Column {
+                downloadRates.forEach { rate ->
+                    val selected = rate == kbps
+                    val estimate = String.format(java.util.Locale.forLanguageTag("pt-BR"),"%.1f MB",rate*.03)
+                    Row(Modifier.fillMaxWidth().heightIn(min=48.dp)
+                        .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,RoundedCornerShape(12.dp))
+                        .clickable { model.setQuality(rate) }.padding(horizontal=10.dp),
+                        verticalAlignment=Alignment.CenterVertically) {
+                        RadioButton(selected,null)
+                        Text("$rate kbps",Modifier.weight(1f).padding(start=8.dp))
+                        Text(estimate,style=MaterialTheme.typography.bodyMedium)
                     }
                 }
-            },confirmButton={ TextButton({storageOpen=false}) { Text(tr("Fechar", "Close")) } })
-        if (accountOpen) Account(session, disconnected, receive, { receive = it }, { accountOpen = false; model.profile() }, compact, kbps,
-            storage = { accountOpen = false; storageOpen = true },
-            appearance = { accountOpen = false; personalize = true },
-            dismiss = { accountOpen = false }, signOut = { accountOpen = false; model.signOut() })
+            }
+            Text(tr("Estimativa para 4 minutos de áudio. Taxas menores ocupam menos espaço e reduzem a qualidade.", "Estimate for four minutes of audio. Lower bitrates save space at the cost of audio quality."),style=MaterialTheme.typography.bodySmall)
+            HorizontalDivider()
+            Text(tr("Compactar os downloads atuais substitui cada cópia local após a verificação. Arquivos incompatíveis ou sem economia ficam como estão. Para recuperar a qualidade original, baixe novamente com a opção desligada.", "Compression replaces each local copy after verification. Unsupported files and files with no size savings stay unchanged. To restore original quality, turn off compression and download again."))
+            OutlinedButton({ settingsOpen=false; model.compressDownloads() },enabled=batch.isEmpty()) {
+                Text(tr("Compactar downloads atuais · $kbps kbps", "Compress existing downloads · $kbps kbps"))
+            }
+        }
     }
     }
     }

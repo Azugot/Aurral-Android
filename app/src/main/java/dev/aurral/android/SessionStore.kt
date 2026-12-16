@@ -18,6 +18,7 @@ class Aurral : Application() {
         english = getSharedPreferences("appearance", 0).getBoolean("english", false)
     }
 
+    internal val updates by lazy { Updates(this) }
     val api = AurralApi()
     internal val downloaded = kotlinx.coroutines.flow.MutableStateFlow<Map<String,java.io.File>>(emptyMap())
     internal val playlistAliases = java.util.concurrent.ConcurrentHashMap<String,String>()

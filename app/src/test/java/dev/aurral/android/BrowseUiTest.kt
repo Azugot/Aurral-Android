@@ -20,6 +20,7 @@ import org.robolectric.annotation.Config
 class BrowseUiTest {
     @get:Rule val ui = createComposeRule()
     private val previewRequests = AtomicInteger()
+    private val streamingRates = java.util.concurrent.ConcurrentLinkedQueue<String>()
     private val artistLookups = AtomicInteger()
     private val requests = AtomicInteger()
     private val server = MockWebServer()
@@ -30,6 +31,7 @@ class BrowseUiTest {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val url = request.requestUrl!!
+                if (url.encodedPath == "/api/library/stream/2/8") streamingRates.add(url.queryParameter("maxBitRate") ?: "raw")
                 if (url.encodedPath == "/ws") return ws ?: MockResponse().setResponseCode(404)
                 if (url.encodedPath == "/api/playlists/jobs/f") previewRequests.incrementAndGet()
                 if (url.encodedPath == "/api/search/unified" && url.queryParameter("q") == "Grupo Verde") artistLookups.incrementAndGet()
@@ -641,5 +643,73 @@ class BrowseUiTest {
         waitText("Maré")
         ui.onNodeWithContentDescription("Exibir lista").performClick()
         ui.onNodeWithText("Maré").assertExists()
+    }
+    @Test fun settingsSeparateStreamingLimitsAndAbout() {
+        val app = RuntimeEnvironment.getApplication() as Aurral
+        ui.onNodeWithText("Mais").performClick()
+        ui.onNodeWithText("Configurações").performClick()
+        ui.onNodeWithText("Qualidade do streaming").performClick()
+        ui.onNodeWithText("Wi-Fi").performClick()
+        ui.onNodeWithText("256 kbps").performClick()
+        ui.onNodeWithText("Dados móveis").performClick()
+        ui.onNodeWithText("64 kbps").performClick()
+        ui.runOnIdle {
+            assertEquals(256,app.streamRate(StreamNetwork.WIFI))
+            assertEquals(64,app.streamRate(StreamNetwork.MOBILE))
+        }
+        ui.onNodeWithContentDescription("Voltar").performClick()
+        ui.onNodeWithText("Sobre").performScrollTo().performClick()
+        ui.onNodeWithText("Aurral Android no GitHub").assertExists()
+        ui.onNodeWithText("Aurral no GitHub").assertExists()
+        ui.onNodeWithText("Verificar atualizações").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test fun expandedPlayerArtistChooserOpensArtistWithoutReplacingQueue() {
+        val session = (RuntimeEnvironment.getApplication() as Aurral).session!!
+        ui.runOnIdle { player.setMediaItem(Track(8,2,"Teste","Banda Azul feat. Lua","Maré").media(session.url)) }
+        waitText("Teste")
+        ui.onNodeWithText("Teste").performClick()
+        waitText("Tocando agora")
+        ui.onNode(hasText("Banda Azul feat. Lua") and hasAnyAncestor(isDialog()) and hasClickAction()).performClick()
+        waitText("Escolha o artista")
+        ui.onNodeWithText("Lua").assertExists()
+        ui.onNode(hasText("Banda Azul") and hasAnyAncestor(isDialog())).performClick()
+        waitText("Maré")
+        ui.waitUntil(5000) { ui.onAllNodesWithText("Tocando agora").fetchSemanticsNodes().isEmpty() }
+        ui.onAllNodesWithText("Banda Azul").onFirst().assertIsDisplayed()
+        ui.runOnIdle { assertEquals(8L,player.currentMediaItem!!.song().id) }
+    }
+
+    @Test fun expandedTitleOpensAlbum() {
+        val session = (RuntimeEnvironment.getApplication() as Aurral).session!!
+        ui.runOnIdle { player.setMediaItem(Track(8,2,"Teste","Banda Azul","Maré").media(session.url)) }
+        waitText("Teste")
+        ui.onNodeWithText("Teste").performClick()
+        waitText("Tocando agora")
+        ui.onNode(hasText("Teste") and hasAnyAncestor(isDialog()) and hasClickAction()).performClick()
+        waitText("Tocar")
+        ui.onNodeWithText("Onda").assertIsDisplayed()
+    }
+
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    @Test fun playerPinsQualityForSeeksAndDownloadStillUsesOriginal() {
+        val app = RuntimeEnvironment.getApplication() as Aurral
+        val session = app.session!!
+        val track = Track(8,2,"Onda","Lua")
+        val files = Offline(app.noBackupFilesDir,session)
+        val prefs = app.getSharedPreferences("streaming",0)
+        val factory = app.audioSources()
+        val spec = androidx.media3.datasource.DataSpec.Builder().setUri(track.stream(session.url).toString()).build()
+        try {
+            prefs.edit().putInt("mobile",96).putInt("wifi",96).apply()
+            val source = factory.createDataSource()
+            try { source.open(spec) } finally { source.close() }
+            prefs.edit().putInt("mobile",192).putInt("wifi",192).apply()
+            try { source.open(spec.subrange(1)) } finally { source.close() }
+            val next = factory.createDataSource()
+            try { next.open(spec) } finally { next.close() }
+            kotlinx.coroutines.runBlocking { files.download(app.api,session,track) }
+            assertEquals(listOf("96","96","192","raw"),streamingRates.toList())
+        } finally { files.clear(); prefs.edit().clear().apply() }
     }
 }

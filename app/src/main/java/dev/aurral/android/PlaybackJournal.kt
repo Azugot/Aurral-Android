@@ -23,7 +23,7 @@ internal data class SavedQueue(
         val items = JSONArray()
         songs.forEach {
             items.put(JSONObject().put("id", it.id).put("albumId", it.albumId).put("job", it.job)
-                .put("artist", it.artist).put("title", it.title).put("album", it.album).put("history", it.recordHistory).put("automatic",it.automatic))
+                .put("artists", JSONArray(it.credits)).put("artist", it.artist).put("title", it.title).put("album", it.album).put("history", it.recordHistory).put("automatic",it.automatic))
         }
         return cursor().put("owner", ownerId(session)).put("revision", revision).put("songs", items).toString()
     }
@@ -39,7 +39,7 @@ internal data class SavedQueue(
             if (data.getString("owner") != ownerId(session)) return null
             val songs = data.objects("songs").map {
                 Track(it.getLong("id"), it.getLong("albumId"), it.getString("title"), it.getString("artist"),
-                    it.getString("album"), job = it.text("job").ifBlank { null }, recordHistory = it.getBoolean("history"), automatic=it.optBoolean("automatic"))
+                    it.getString("album"), job = it.text("job").ifBlank { null }, recordHistory = it.getBoolean("history"), automatic=it.optBoolean("automatic"), credits=it.credits())
                     .also { song -> song.stream(session.url) }
             }
             val progress = cursor?.let { runCatching { JSONObject(it) }.getOrNull() }

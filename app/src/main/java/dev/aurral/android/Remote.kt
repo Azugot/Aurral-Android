@@ -42,6 +42,7 @@ internal fun AurralApi.connectPlayer(session: Session, writer: String, ready: (W
                 .put("outputLabel",JSONObject.NULL).toString())
         }
         override fun onMessage(webSocket: WebSocket, text: String) {
+            if (text.length > 2_000_000) { close(); return }
             val msg = runCatching { JSONObject(text) }.getOrNull() ?: return
             if (msg.text("channel") == "player-connect" && !trySend(msg).isSuccess) close()
         }

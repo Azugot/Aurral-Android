@@ -5,6 +5,7 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
@@ -24,6 +25,7 @@ fun Track.media(base: HttpUrl): MediaItem = MediaItem.Builder()
             putLong("albumId", albumId)
             putLong("trackId", id)
             putString("job", job)
+            putStringArray("credits", credits.toTypedArray())
             putString("artwork", artwork)
             putBoolean("history", recordHistory)
             putBoolean("automatic", automatic)
@@ -59,28 +61,40 @@ class PlaybackService : MediaSessionService() {
 fun MediaItem.song(): Track = with(mediaMetadata) {
     Track(extras?.getLong("trackId") ?: 0, extras?.getLong("albumId") ?: 0,
         title?.toString().orEmpty(), artist?.toString().orEmpty(), albumTitle?.toString().orEmpty(),
+        credits = extras?.getStringArray("credits")?.toList().orEmpty(),
         job = extras?.getString("job"), artwork = extras?.getString("artwork").orEmpty(),
         recordHistory = extras?.getBoolean("history", true) ?: true, automatic = extras?.getBoolean("automatic") == true)
 }
 
 @OptIn(UnstableApi::class)
-fun Aurral.audioSources(): ResolvingDataSource.Factory {
+fun Aurral.audioSources(): DataSource.Factory = DataSource.Factory {
     val app = this
+    // A progressive source may reopen at a byte offset. Keep the same encoding
+    // for all requests belonging to this item, even if the network changes.
+    var rate: Int? = null
+    var owner: Session? = null
+    var files: Offline? = null
     val http = Call.Factory { request ->
-        val session = app.session ?: throw IOException()
-        app.api.streamCall(session, request)
+        val session = owner?.takeIf { it === app.session } ?: throw IOException()
+        val limit = rate ?: app.streamRate(app.streamNetwork()).also { rate = it }
+        val url = request.url.forPlayback(limit)
+        app.api.streamCall(session, request.newBuilder().url(url).build())
     }
-    // Resolve on Media3's loader thread, including restored queues and seeks.
-    return ResolvingDataSource.Factory(DefaultDataSource.Factory(app, OkHttpDataSource.Factory(http))) { spec ->
+    val source = DefaultDataSource.Factory(app, OkHttpDataSource.Factory(http)).createDataSource()
+    ResolvingDataSource(source) { spec ->
         val session = app.session ?: throw IOException()
-        if (spec.uri.scheme !in listOf("http", "https")) throw IOException()
-        val local = Offline(app.noBackupFilesDir, session).resolve(spec.uri.toString())
-            ?: app.downloaded.value[app.playlistAliases[spec.uri.toString()] ?: spec.uri.toString()]?.takeIf { it.length()>0 }
+        if (owner != null && owner !== session) throw IOException()
+        owner = session
+        if (spec.uri.scheme != "http" && spec.uri.scheme != "https") throw IOException()
+        val uri = spec.uri.toString()
+        val offline = files ?: Offline(app.noBackupFilesDir, session).also { files = it }
+        val local = offline.resolve(uri)
+            ?: app.downloaded.value[app.playlistAliases[uri] ?: uri]?.takeIf { it.length() > 0 }
         if (local == null) spec else {
-            val uri = local.mediaUri()
-            if (uri.scheme == "content" && !runCatching {
-                    app.contentResolver.openFileDescriptor(uri,"r")?.use { it.statSize>0 } == true
-                }.getOrDefault(false)) spec else spec.withUri(uri)
+            val path = local.mediaUri()
+            if (path.scheme == "content" && !runCatching {
+                    app.contentResolver.openFileDescriptor(path,"r")?.use { it.statSize > 0 } == true
+                }.getOrDefault(false)) spec else spec.withUri(path)
         }
     }
 }

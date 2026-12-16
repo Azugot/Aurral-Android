@@ -29,6 +29,9 @@ internal fun Deck(song: Track, playing: Boolean, position: Long, duration: Long,
     shuffle: Boolean, repeat: Int, enabled: Boolean, device: String?, auto: Boolean, autoChange: (Boolean)->Unit,
     close: ()->Unit, devices: ()->Unit, seek: (Long)->Unit, action: (String)->Unit, radio: ()->Unit,
     status: String = "", buffering: Boolean = false, volume: @Composable ()->Unit = {}, queue: @Composable (Modifier)->Unit) {
+    val model = LocalTrackOptions.current?.model
+    val artists = remember(song.artist, song.credits) { song.artistNames() }
+    var picking by remember(song) { mutableStateOf(false) }
     val prefs = LocalContext.current.getSharedPreferences("appearance",0)
     var full by rememberSaveable { mutableStateOf(false) }
     var minimal by remember { mutableStateOf(prefs.getBoolean("minimal",false)) }
@@ -55,7 +58,21 @@ internal fun Deck(song: Track, playing: Boolean, position: Long, duration: Long,
             else -> exit(close)
         }
     }
+    fun navigate(artist: String? = null) {
+        picking = false
+        exit { close(); model?.openCredit(song, artist) }
+    }
     Dialog(::back, DialogProperties(usePlatformDefaultWidth=false,decorFitsSystemWindows=false)) {
+        if (picking) Actions({ picking = false }) {
+            Text(tr("Escolha o artista", "Choose an artist"), Modifier.padding(20.dp), style = MaterialTheme.typography.titleLarge)
+            artists.forEach { name ->
+                Row(Modifier.fillMaxWidth().clickable { navigate(name) }.padding(horizontal = 20.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Cover("", Modifier.size(48.dp), round = true, artistName = name)
+                    Text(name, Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
         val focused=LocalWindowInfo.current.isWindowFocused
         LaunchedEffect(full,options,focused,lastTouch,lyricsOnly) {
             visible=true
@@ -123,10 +140,19 @@ internal fun Deck(song: Track, playing: Boolean, position: Long, duration: Long,
                         Column(Modifier.fillMaxWidth()) {
                             Row(verticalAlignment=Alignment.CenterVertically) {
                             DownloadMark(song)
-                            Text(song.title,fontSize = if (immersive) 18.sp else 22.sp,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis)
+                            Text(song.title, Modifier.clickable(enabled = model != null, onClickLabel = tr("Abrir lançamento","Open release")) { navigate() },
+                                fontSize = if (immersive) 18.sp else 22.sp,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis)
                             }
-                            Text(listOf(song.artist,song.album).filter { it.isNotBlank() }.joinToString(" · "),
-                                maxLines=1,overflow=TextOverflow.Ellipsis,color=LocalContentColor.current.copy(.76f))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                val tint = LocalContentColor.current.copy(.76f)
+                                if (artists.isNotEmpty()) Text(song.artist.ifBlank { artists.joinToString() },
+                                    Modifier.weight(1f,fill=false).clickable(enabled = model != null, onClickLabel = tr("Abrir artista","Open artist")) {
+                                        if (artists.size == 1) navigate(artists.first()) else picking = true
+                                    }, maxLines=1,overflow=TextOverflow.Ellipsis,color=tint)
+                                if (artists.isNotEmpty() && song.album.isNotBlank()) Text(" · ",color=tint)
+                                if (song.album.isNotBlank()) Text(song.album,Modifier.weight(1f,fill=false).clickable(enabled = model != null) { navigate() },
+                                    maxLines=1,overflow=TextOverflow.Ellipsis,color=tint)
+                            }
                             if (device != null) Text(tr("Controlando ", "Controlling ")+device,Modifier.clickable(onClick=devices),
                                 color=if (colors.surface.luminance()<.45f) Color(0xFFB6EC94) else Color(0xFF205D22),
                                 fontSize=13.sp,maxLines=1,overflow=TextOverflow.Ellipsis)

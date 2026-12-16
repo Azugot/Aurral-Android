@@ -57,7 +57,7 @@ internal fun JSONObject.remoteTrack(): Track {
         val id = if (library) parts[3].toLong() else row.optLong("libraryTrackId")
         val album = if (library) parts[2].toLong() else row.optLong("libraryAlbumId")
         require(job != null || (id > 0 && album > 0))
-        return Track(id,album,row.text("title"),row.text("artist"),row.text("album"),job = job,
+        return Track(id,album,row.text("title"),row.text("artist"),row.text("album"),job = job, credits = row.credits(),
             artwork = row.text("artwork"), recordHistory = row.optBoolean("recordHistory",true))
 }
 

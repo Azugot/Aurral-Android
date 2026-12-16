@@ -21,7 +21,7 @@ internal suspend fun AurralApi.radio(session: Session, seed: JSONObject, exclude
         val id = it.optLong("libraryTrackId",it.optLong("id"))
         val album = it.optLong("libraryAlbumId")
         if (id < 1 || album < 1 || !seen.add(id.toString())) null
-        else Track(id,album,it.text("title"),it.text("artist"),it.text("album"))
+        else Track(id,album,it.text("title"),it.text("artist"),it.text("album"),credits=it.credits())
     }
 }
 

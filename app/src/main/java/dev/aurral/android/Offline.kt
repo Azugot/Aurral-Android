@@ -69,7 +69,7 @@ internal class Offline(root: File, private val session: Session, context: androi
             val data = JSONObject(File(dir,"song").readText())
             val track = Track(data.getLong("id"), data.getLong("albumId"), data.getString("title"),
                 data.getString("artist"), data.getString("album"),job = data.text("job").ifBlank { null },
-                artwork = data.text("artwork"), recordHistory = data.optBoolean("history",true))
+                artwork = data.text("artwork"), recordHistory = data.optBoolean("history",true), credits = data.credits())
             require(entry(track) == dir)
             val size = size(dir)
             require(size > 0)
@@ -122,7 +122,7 @@ internal class Offline(root: File, private val session: Session, context: androi
                 return@withContext
             }
             File(temp,"song").writeText(JSONObject().put("id",song.id).put("albumId",song.albumId)
-                .put("job",song.job).put("history",song.recordHistory)
+                .put("job",song.job).put("history",song.recordHistory).put("artists",org.json.JSONArray(song.credits))
                 .put("artwork",artworkUrl(session.url,song.artwork)?.encodedPath)
                 .put("artist",song.artist).put("album",song.album).put("title",song.title).toString())
             ensureActive()

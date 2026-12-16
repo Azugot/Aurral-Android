@@ -72,7 +72,7 @@ suspend fun AurralApi.contents(session: Session, list: MusicList): ListContents 
             val title = row.text("trackName").ifBlank { row.text("title") }
             val artist = row.text("artistName").ifBlank { row.text("artist") }
             val ready = id > 0 && album > 0
-            if (ready) playable += Track(id,album,title,artist,row.text("albumName"),artwork=row.text("artworkUrl"))
+            if (ready) playable += Track(id,album,title,artist,row.text("albumName"),artwork=row.text("artworkUrl"), credits=row.credits())
             PlaylistEntry(index.toString(),title,artist,ready,row.text("albumName"))
         }
         return ListContents(playable,rows.size-playable.size,entries)
@@ -86,7 +86,7 @@ suspend fun AurralApi.contents(session: Session, list: MusicList): ListContents 
             it.text("albumName").ifBlank { it.text("album") }, job = id, artwork = it.text("artworkUrl"),
             favoriteKey = it.text("favoriteId").takeIf { key -> key.startsWith("song:") && key.length > 5 },
             favorite = it.optBoolean("userFavorite"),
-            recordHistory = list.history)
+            recordHistory = list.history, credits = it.credits())
     }
     return ListContents(playable, jobs.size - playable.size, jobs.map {
         PlaylistEntry(it.text("id"), it.text("trackName").ifBlank { it.text("title") },

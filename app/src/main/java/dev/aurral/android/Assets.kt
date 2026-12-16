@@ -74,15 +74,22 @@ internal class Assets(private val app: Aurral, val session: Session) {
                 val bytes = response.peekBody(4_194_305).bytes()
                 if (bytes.size in 1..4_194_304) {
                     file.atomic(bytes)
-                    trim()
+                    if (!playlist) trim(bytes.size)
                 }
             }
         }
         return response
     }
-    @Synchronized private fun trim() {
+    private var bytesSinceTrim = TRIM_INTERVAL
+    private companion object { const val TRIM_INTERVAL = 4 * 1024 * 1024 }
+
+    // Batch directory walks instead of sorting the entire cache for every cover.
+    @Synchronized private fun trim(written: Int) {
+        bytesSinceTrim += written
+        if (bytesSinceTrim < TRIM_INTERVAL) return
+        bytesSinceTrim = 0
         var used = 0L
-        cache.listFiles()?.filterNot { it.name.endsWith(".tmp") }?.sortedByDescending { it.lastModified() }?.forEach {
+        cache.listFiles()?.filterNot { it.name.endsWith(".tmp") }?.map { it to it.lastModified() }?.sortedByDescending { it.second }?.forEach { (it, _) ->
             used += it.length()
             if (used > 96L * 1024 * 1024) it.delete()
         }

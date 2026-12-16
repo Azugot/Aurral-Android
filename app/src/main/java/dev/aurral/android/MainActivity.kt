@@ -23,6 +23,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.*
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.media3.session.MediaController
@@ -61,6 +62,15 @@ class MainActivity : ComponentActivity() {
         )
         setContent {
             val model: LibraryModel = viewModel()
+            val updates = (application as Aurral).updates
+            LaunchedEffect(updates) {
+                lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
+                    while (true) {
+                        updates.check()
+                        kotlinx.coroutines.delay(java.util.concurrent.TimeUnit.DAYS.toMillis(1))
+                    }
+                }
+            }
             androidx.lifecycle.compose.LifecycleResumeEffect(model) {
                 model.checkMovedFiles()
                 onPauseOrDispose { }
@@ -68,11 +78,14 @@ class MainActivity : ComponentActivity() {
             val screen by model.screen.collectAsStateWithLifecycle()
             var dark by remember { mutableStateOf(prefs.getBoolean("dark",true)) }
             SideEffect {
+                val secure = android.view.WindowManager.LayoutParams.FLAG_SECURE
+                if (screen.session == null) window.addFlags(secure) else window.clearFlags(secure)
                 val bars = androidx.core.view.WindowCompat.getInsetsController(window,window.decorView)
                 bars.isAppearanceLightStatusBars = !dark
                 bars.isAppearanceLightNavigationBars = !dark
             }
             MaterialTheme(colorScheme = if (dark) night else palette, typography = appType) {
+                UpdateNotice(updates)
                 Surface(Modifier.fillMaxSize()) {
                     Box(Modifier.safeDrawingPadding().imePadding(), contentAlignment = Alignment.Center) {
                         if (screen.session == null) Login(screen, model)

@@ -31,7 +31,7 @@ internal fun RemotePlaying(data: JSONObject, name: String, anchor: Long, enabled
     minimize: () -> Unit, devices: () -> Unit, send: (JSONObject) -> Unit) {
     val row = data.getJSONObject("currentTrack")
     val song = remember(row) { runCatching { row.remoteTrack() }.getOrElse {
-        Track(0,0,row.text("title"),row.text("artist"),row.text("album"),artwork = row.text("artwork"))
+        Track(row.optLong("libraryTrackId"),row.optLong("libraryAlbumId"),row.text("title"),row.text("artist"),row.text("album"),artwork = row.text("artwork"),credits = row.credits())
     } }
     val duration = data.optDouble("duration",0.0).toFloat()
     val playing = data.optBoolean("isPlaying")

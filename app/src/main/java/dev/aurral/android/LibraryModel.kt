@@ -350,6 +350,40 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
         show(fresh(Tab.LIBRARY).copy(kind = "offline"))
     }
 
+    fun openCredit(song: Track, artist: String? = null) {
+        val session = app.session ?: return
+        history.addLast(state.value)
+        val target = fresh(Tab.LIBRARY)
+        perform(target) {
+            if (artist != null) {
+                val local = secondary { app.api.searchResults(session, artist, true) }
+                val card = local?.artists?.firstOrNull { it.title.equals(artist, true) }
+                    ?: secondary { app.api.library(session, artist, kind = "artists") }?.cards
+                        ?.firstOrNull { it.title.equals(artist,true) }
+                if (card != null) {
+                    state.value = target.copy(parent = card, kind = "albums", busy = true)
+                    load()
+                } else {
+                    loadCatalogArtist(session, target, artist, local)
+                }
+            } else {
+                val album = if (song.albumId > 0) CardItem(song.albumId, song.album.ifBlank { song.title }, song.artist)
+                else {
+                    val term = song.album.ifBlank { song.title }
+                    val matches = secondary { app.api.searchResults(session, term, true) }
+                    matches?.albums?.singleOrNull { it.title.equals(term, true) &&
+                        (it.subtitle.equals(song.artist,true) || song.artistNames().any { name -> it.subtitle.equals(name,true) }) }
+                        ?: matches?.tracks?.firstOrNull { it.title.equals(song.title,true) && it.artist.equals(song.artist,true) &&
+                            (song.album.isBlank() || it.album.equals(song.album,true)) }
+                            ?.let { CardItem(it.albumId, it.album, it.artist) }
+                }
+                state.value = if (album != null) target.copy(parent = album, busy = true)
+                    else fresh(Tab.SEARCH).copy(query = song.album.ifBlank { song.title }, busy = true)
+                load()
+            }
+        }
+    }
+
     fun open(item: CardItem) {
         history.addLast(state.value)
         show(fresh().copy(kind = if (item.artist) "albums" else "tracks", parent = item))
@@ -389,9 +423,24 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
         if (!current.busy && current.next != null) perform(current) { load() }
     }
 
+    private suspend fun loadCatalogArtist(session: Session, target: Screen, artist: String, local: Results?) {
+        val catalog = secondary { app.api.searchResults(session, artist, false) }
+        state.value = target.copy(parent = CardItem(0, artist, artist = true), kind = "artistCatalog", busy = false,
+            cards = local?.albums.orEmpty().filter { it.subtitle.equals(artist, true) },
+            tracks = (local?.tracks.orEmpty() + catalog?.tracks.orEmpty())
+                .filter { it.artistNames().any { name -> name.equals(artist, true) } }.distinctBy { it.id },
+            catalog = Results(releases = catalog?.releases.orEmpty().filter { it.artist.equals(artist, true) }),
+            error = if (local == null && catalog == null) tr("Artista indisponível.", "Artist unavailable.") else null)
+    }
+
     private suspend fun load() {
         val current = state.value
         val session = current.session ?: return
+        if (current.kind == "artistCatalog" && current.parent != null) {
+            val artist = current.parent.title
+            loadCatalogArtist(session, current, artist, secondary { app.api.searchResults(session, artist, true) })
+            return
+        }
         if (current.tab == Tab.ACTIVITY) {
             state.value = current.copy(busy = false)
             return

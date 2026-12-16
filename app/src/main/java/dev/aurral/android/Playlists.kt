@@ -129,11 +129,12 @@ internal fun PlaylistPicker(session: Session, track: Track, dismiss: () -> Unit,
                     OutlinedButton({ creating = true }, Modifier.fillMaxWidth(), enabled = !sending) {
                         Text(tr("Nova playlist", "New playlist"))
                     }
-                    if (!options.isNullOrEmpty()) {
-                        LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false)) {
-                            items(options.orEmpty()) {
-                                TextButton({ submit(it) }, Modifier.fillMaxWidth(), enabled = !sending) { Text(it.name) }
-                            }
+                    LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
+                        if (options?.isEmpty() == true) item {
+                            Text(tr("Nenhuma playlist editável.", "No editable playlists."))
+                        }
+                        items(options.orEmpty(), key = { it.id }) {
+                            TextButton({ submit(it) }, Modifier.fillMaxWidth(), enabled = !sending) { Text(it.name) }
                         }
                     }
                 }

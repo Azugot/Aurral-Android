@@ -22,7 +22,7 @@ data class Server(
 class Session(val url: HttpUrl, val username: String, val token: String?, val routeIp: String? = null)
 data class Track(val id: Long, val albumId: Long, val title: String, val artist: String,
     val album: String = "", val favoriteKey: String? = null, val favorite: Boolean = false,
-    val job: String? = null, val artwork: String = "", val recordHistory: Boolean = true, val automatic: Boolean = false) {
+    val job: String? = null, val artwork: String = "", val recordHistory: Boolean = true, val automatic: Boolean = false, val credits: List<String> = emptyList()) {
     val key get() = if (job == null) id.toString() else "job:$job"
     val cover get() = if (albumId > 0) albumImage(albumId) else artwork
     fun stream(base: HttpUrl) = if (job == null) base.resolve("api/library/stream/$albumId/$id")!!
@@ -45,9 +45,15 @@ class AurralApi(client: OkHttpClient = OkHttpClient()) {
         .readTimeout(20, TimeUnit.SECONDS)
         .build()
 
+    private val streamPath = Regex("api/(library/stream/[0-9]+/[0-9]+|playlists/(staging-)?stream/[^/]+)")
+
     fun streamCall(session: Session, request: Request): Call {
-        val allowed = listOf("api/library/stream/", "api/playlists/stream/", "api/playlists/staging-stream/")
-        if (allowed.none { request.url.toString().startsWith(session.url.resolve(it)!!.toString()) }) throw IOException()
+        val target = request.url
+        val base = session.url
+        if (target.scheme != base.scheme || target.host != base.host || target.port != base.port ||
+            target.username.isNotEmpty() || target.password.isNotEmpty() ||
+            !target.encodedPath.startsWith(base.encodedPath) ||
+            !streamPath.matches(target.encodedPath.removePrefix(base.encodedPath))) throw IOException()
         val builder = request.newBuilder().removeHeader("Authorization")
         session.token?.let { builder.header("Authorization", "Bearer $it") }
         return http.forDestination(session.url, session.routeIp).newCall(builder.build())
@@ -70,11 +76,13 @@ class AurralApi(client: OkHttpClient = OkHttpClient()) {
                     val result = runCatching {
                         response.use {
                             if (!it.isSuccessful) throw HttpError(it.code)
-                            when {
-                                it.code == 204 -> JSONObject()
-                                array -> JSONObject().put("items", org.json.JSONArray(it.body!!.string()))
-                                else -> JSONObject(it.body!!.string())
-                            }
+                            if (it.code == 204) return@use JSONObject()
+                            // Bound decompressed JSON too, including chunked responses.
+                            val body = it.body ?: throw IOException()
+                            val limit = 16L * 1024 * 1024
+                            if (body.contentLength() > limit || body.source().request(limit + 1)) throw IOException()
+                            val json = body.string()
+                            if (array) JSONObject().put("items", org.json.JSONArray(json)) else JSONObject(json)
                         }
                     }
                     continuation.resumeWith(result)
@@ -171,7 +179,7 @@ class AurralApi(client: OkHttpClient = OkHttpClient()) {
             val info = byId[album]
             val artist = track.text("artistName").ifBlank { info?.subtitle.orEmpty() }
             Track(track.getLong("id"), album, track.getString("title"), artist, info?.title.orEmpty(),
-                track.text("identityKey").takeIf { it.isNotBlank() }?.let { "song:$it" }, track.optBoolean("userFavorite"))
+                track.text("identityKey").takeIf { it.isNotBlank() }?.let { "song:$it" }, track.optBoolean("userFavorite"), credits = track.credits())
         }
         val entries = if (selected == null) emptyList() else {
             val ids = items.map { it.id }.toSet()
