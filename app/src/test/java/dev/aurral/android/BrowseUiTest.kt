@@ -228,7 +228,9 @@ class BrowseUiTest {
 
     @Test fun sendsLibraryTrackToPlaylist() {
         ui.onNodeWithContentDescription("Opções de Onda").performClick()
-        ui.onNodeWithText("Adicionar à playlist").performClick()
+        ui.onNodeWithText("Adicionar à playlist").assertIsDisplayed()
+            .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        waitText("Nova playlist")
         waitText("Azul")
         ui.onNodeWithText("Meu Flow").assertDoesNotExist()
         ui.onNodeWithText("Azul").performClick()
@@ -238,7 +240,8 @@ class BrowseUiTest {
 
     @Test fun createsPlaylistFromLibraryMenu() {
         ui.onNodeWithContentDescription("Opções de Onda").performClick()
-        ui.onNodeWithText("Adicionar à playlist").performClick()
+        ui.onNodeWithText("Adicionar à playlist").assertIsDisplayed()
+            .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
         waitText("Nova playlist")
         ui.onNodeWithText("Nova playlist").performClick()
         ui.onNodeWithText("Criar e adicionar").assertIsNotEnabled()
