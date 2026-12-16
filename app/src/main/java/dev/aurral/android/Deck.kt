@@ -224,6 +224,7 @@ internal fun Deck(song: Track, playing: Boolean, position: Long, duration: Long,
                                     rotationY=if(angle<=90) angle else angle-180f
                                     cameraDistance=13*density
                                 }.background(colors.surface.copy(.45f),RoundedCornerShape(12.dp))
+                                    .border(1.dp,LocalContentColor.current.copy(alpha=if(angle>90f) .20f else 0f),RoundedCornerShape(12.dp))
                                     .clickable(onClickLabel=if(flipped) tr("Mostrar capa", "Show cover") else tr("Mostrar letra", "Show lyrics")) { flipped=!flipped }
                                     .semantics { contentDescription=if(flipped) tr("Mostrar capa", "Show cover") else tr("Mostrar letra", "Show lyrics") }) {
                                     if(angle <= 90) PlayingArt(cover,Modifier.fillMaxSize(),alternate=song.artwork)

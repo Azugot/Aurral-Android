@@ -13,6 +13,7 @@ import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
@@ -35,6 +36,7 @@ import androidx.media3.common.Player
 import kotlinx.coroutines.launch
 
 @Composable
+@OptIn(ExperimentalMaterial3Api::class)
 fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> Unit = {}) {
     val session = screen.session ?: return
     val saved by model.saved.collectAsStateWithLifecycle()
@@ -73,6 +75,7 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
     var chosen by remember { mutableStateOf<Track?>(null) }
     var reload by remember { mutableIntStateOf(0) }
     var editing by remember { mutableStateOf(false) }
+    var flowId by remember { mutableStateOf<String?>(null) }
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
     var current by remember(player) { mutableStateOf(player?.currentMediaItem?.mediaId) }
     var localArt by remember(player) { mutableStateOf(player?.currentMediaItem?.song()?.cover.orEmpty()) }
@@ -258,7 +261,30 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
                 androidx.compose.animation.core.Animatable(0f)
             }
             LaunchedEffect(entrance) { entrance.animateTo(1f,androidx.compose.animation.core.tween(210)) }
-            Box(Modifier.fillMaxWidth().weight(1f).graphicsLayer {
+            var pulling by remember(entrance) { mutableStateOf(false) }
+            val pull = rememberPullToRefreshState()
+            LaunchedEffect(pulling,screen.busy) {
+                if (pulling && !screen.busy) {
+                    kotlinx.coroutines.delay(500)
+                    pulling = false
+                }
+            }
+            PullToRefreshBox(isRefreshing = pulling, state = pull, onRefresh = {
+                if (!screen.busy && !pulling) {
+                    pulling = true
+                    if (profile || screen.tab == Tab.ACTIVITY) reload++ else model.refresh()
+                }
+            }, indicator = {
+                if (pulling || pull.distanceFraction >= 1f) {
+                    Surface(Modifier.align(Alignment.TopCenter).padding(top=10.dp),
+                        shape = androidx.compose.foundation.shape.CircleShape, shadowElevation=4.dp) {
+                        CircularProgressIndicator(Modifier.padding(9.dp).size(24.dp),strokeWidth=3.dp)
+                    }
+                } else if (pull.distanceFraction > 0f) {
+                    Icon(Icons.Default.KeyboardArrowDown,null,Modifier.align(Alignment.TopCenter)
+                        .graphicsLayer { alpha = pull.distanceFraction })
+                }
+            }, modifier = Modifier.fillMaxWidth().weight(1f).graphicsLayer {
                 alpha = .42f + .58f * entrance.value
                 translationY = 10.dp.toPx() * (1f - entrance.value)
             }) {
@@ -271,7 +297,7 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
                     Spacer(Modifier.fillMaxWidth().height(416.dp).background(
                         Brush.verticalGradient(listOf(tint, colors.surface))))
                 }
-                if (profile) ProfilePage(session, model)
+                if (profile) key(reload) { ProfilePage(session, model) }
                 else if (overview) states.SaveableStateProvider("overview") {
                     LibraryOverview(screen, model, player != null, route.selected) { songs, shuffle ->
                         randomPlay = shuffle
@@ -455,9 +481,11 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
             if ((remote || receive) && !disconnected) RemotePanel(session,player,route,remote,receive) { remote = false }
             AppNavigation(screen.tab, profile, { focus.clearFocus(); model.select(it) }, { more = true })
         }
+        flowId?.let { FlowManager(session, model, it) { flowId=null } }
         if (more) Actions({ more = false }) {
             Action(R.drawable.ic_glass, tr("Buscar","Search")) { more = false; model.select(Tab.SEARCH) }
             Action(R.drawable.ic_person_line, tr("Perfil","Profile")) { more = false; model.profile() }
+            if(!disconnected) Action(R.drawable.ic_discover,"Flows",true) { more=false; flowId="" }
             Action(R.drawable.ic_download, "Downloads") { more = false; model.showDownloads() }
             if (!disconnected) Action(R.drawable.ic_devices, tr("Dispositivos","Devices")) {
                 more = false; remote = true; route.openPicker?.invoke()
@@ -467,10 +495,10 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
         }
         if (playlistMenu && screen.mix != null) PlaylistActions(screen.mix, session, !disconnected, screen.tracks.isNotEmpty(), { playlistMenu = false },
             { next -> if (screen.tracks.isNotEmpty()) queueTracks(screen.tracks, next) },
-            { section = it; editing = true })
+            { if(screen.mix.flow) flowId=screen.mix.id else { section = it; editing = true } })
         removeCopy?.let { track ->
             AlertDialog(onDismissRequest = { removeCopy = null }, title = { Text(tr("Remover do aparelho?", "Remove from device?")) },
-                text = { Text(track.title + tr(" continuará no servidor.", " will stay on the server.")) },
+                text = { Text(track.title + tr(" continuará no servidor. Arquivos vinculados são preservados.", " will stay on the server. Linked files are preserved.")) },
                 confirmButton = { Button({ model.offline(track,true); removeCopy = null }) { Text(tr("Remover", "Remove")) } },
                 dismissButton = { TextButton({ removeCopy = null }) { Text(tr("Voltar", "Back")) } })
         }
@@ -504,7 +532,7 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
                 Text(tr("Economizar espaço", "Save space"),Modifier.weight(1f),fontWeight=FontWeight.Bold)
                 Switch(compact,model::setCompact)
             }
-            DownloadFolder(batch.isEmpty()) { settingsOpen=false; model.moveDownloads() }
+            DownloadFolder(batch.isEmpty(), { settingsOpen=false; model.scanMusic(it) }) { settingsOpen=false; model.moveDownloads() }
             Text(if (compact) tr("Novos downloads em AAC a $kbps kbps.", "New downloads use AAC at $kbps kbps.") else tr("Novos downloads na qualidade do servidor.", "New downloads use server quality."))
             Text(tr("Qualidade da compactação", "Compression quality"),fontWeight=FontWeight.Bold)
             Column {

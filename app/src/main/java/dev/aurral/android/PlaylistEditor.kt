@@ -121,7 +121,8 @@ internal fun PlaylistEditor(session: Session, list: MusicList?, rows: List<Playl
         if (it != null) edit("PUT", "artwork", image = it)
     }
     var added by remember { mutableStateOf(emptySet<Pair<String,String>>()) }
-    val dismiss = { if (!busy) { if (added.isEmpty()) close() else done(list,false) } }
+    var edited by remember(rows) { mutableStateOf(rows) }
+    val dismiss = { if (!busy) { if (added.isEmpty() && edited == rows) close() else done(list,false) } }
     var advanced by remember { mutableStateOf(false) }
     var recent by remember { mutableStateOf(false) }
     var history by remember { mutableStateOf<List<JSONObject>?>(null) }
@@ -345,15 +346,19 @@ internal fun PlaylistEditor(session: Session, list: MusicList?, rows: List<Playl
                             else edit("POST", "track-removals", body)
                         } }) { Text(tr("Remover", "Remove")) }
                     }
-                    LazyColumn {
-                        itemsIndexed(rows) { index, row ->
+                    fun reorder(from:Int,to:Int) = execute {
+                        val updated = edited.toMutableList()
+                        updated.add(to,updated.removeAt(from))
+                        val data = JSONObject().put("jobIds",JSONArray(updated.map { it.id }))
+                        val result = api.request(url.withId("track-order"),session.token,data,session.routeIp,verb="PUT")
+                        if (!result.optBoolean("success",true)) throw HttpError(409)
+                        edited = updated
+                    }
+                    DragRows(edited,!busy,::reorder) { index ->
+                            val row = edited[index]
                             val id = row.id
                             val checked = id in selected
-                            fun move(to: Int) {
-                                val order = rows.map { it.id }.toMutableList()
-                                order.add(to, order.removeAt(index))
-                                edit("PUT", "track-order", JSONObject().put("jobIds", JSONArray(order)))
-                            }
+                            fun move(to: Int) = reorder(index,to)
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Checkbox(checked, { selected = if (it) selected + id else selected - id }, enabled = !busy && id.isNotBlank())
                                 Column(Modifier.weight(1f)) {
@@ -365,7 +370,6 @@ internal fun PlaylistEditor(session: Session, list: MusicList?, rows: List<Playl
                                 IconButton({ move(index - 1) }, enabled = !busy && index > 0) { Icon(Icons.Default.KeyboardArrowUp, tr("Subir", "Move up")) }
                                 IconButton({ move(index + 1) }, enabled = !busy && index < rows.lastIndex) { Icon(Icons.Default.KeyboardArrowDown, tr("Descer", "Move down")) }
                             }
-                        }
                     }
                 }
             }

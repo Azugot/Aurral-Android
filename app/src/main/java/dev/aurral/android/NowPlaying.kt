@@ -147,8 +147,16 @@ private fun Queue(player: Player, state: Transport, revision: Int, modifier: Mod
         val order = player.playbackIndices()
         order.drop(order.indexOf(state.index)+1).map { it to player.getMediaItemAt(it) }
     }
-    LazyColumn(modifier.fillMaxWidth()) {
-        item {
+    DragRows(upcoming, true, { from,to ->
+        val order = player.playbackIndices().toMutableList()
+        val start = order.indexOf(player.currentMediaItemIndex)+1
+        if (order.drop(start) == upcoming.map { it.first }) {
+            if (player.shuffleModeEnabled) {
+                order.add(start+to,order.removeAt(start+from))
+                player.applyPlaybackOrder(order)
+            } else player.moveMediaItem(upcoming[from].first,upcoming[to].first)
+        }
+    }, modifier.fillMaxWidth(), header = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(tr("A seguir", "Up next"),Modifier.weight(1f),fontWeight=FontWeight.Bold,fontSize=20.sp)
                 if(upcoming.isNotEmpty()) TextButton({
@@ -156,8 +164,7 @@ private fun Queue(player: Player, state: Transport, revision: Int, modifier: Mod
                 }) { Text(tr("Limpar próximas", "Clear upcoming")) }
             }
             if(upcoming.isEmpty()) Text(tr("Use Tocar a seguir ou Adicionar à fila no menu de uma faixa.", "Choose Play next or Add to queue from a track menu."),Modifier.padding(vertical=12.dp))
-        }
-        items(upcoming.size) { i ->
+    }) { i ->
             val (index,entry) = upcoming[i]
             if(entry.automatic && upcoming.getOrNull(i-1)?.second?.automatic != true)
                 Text(tr("Sugestões do Aurral", "Aurral suggestions"),Modifier.padding(vertical=12.dp),fontWeight=FontWeight.Bold)
@@ -175,7 +182,6 @@ private fun Queue(player: Player, state: Transport, revision: Int, modifier: Mod
                 }
                 IconButton({player.removeMediaItem(index)}) { Icon(Icons.Default.Close,tr("Remover da fila", "Remove from queue")) }
             }
-        }
     }
 }
 

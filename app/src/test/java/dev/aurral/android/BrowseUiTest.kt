@@ -38,6 +38,12 @@ class BrowseUiTest {
                 val body = when (url.encodedPath) {
                     "/api/playlists/status" -> """{"staticPlaylists":[{"id":"p","name":"Azul","ownerUserId":7}],
                         "flows":[{"id":"f","name":"Meu Flow","recordHistory":false}]}"""
+                    "/api/playlists/flows/f" -> {
+                        val payload = org.json.JSONObject(request.body.readUtf8())
+                        if (request.method == "PUT" && payload.optInt("size")==35 &&
+                            payload.getJSONObject("mix").optInt("discover")==15) requests.incrementAndGet()
+                        """{"success":true}"""
+                    }
                     "/api/playlists/jobs/p" -> """[{"id":"first","trackName":"Rain","status":"done"},
                         {"id":"waiting","trackName":"Sun","status":"pending"}]"""
                     "/api/playlists/static-playlists/p/tracks/first" -> {
@@ -440,6 +446,23 @@ class BrowseUiTest {
         }
     }
 
+    @Test fun artworkCacheSurvivesReopeningAndSeparatesUsers() {
+        val app = RuntimeEnvironment.getApplication() as Aurral
+        val session = app.session!!
+        fun fetch(w: Int): String {
+            val request = okhttp3.Request.Builder().url(server.url("/api/library/albums/2/cover?w=$w&v=55")).build()
+            return app.api.artworkClient(app.session!!).newCall(request).execute().use { it.body!!.string() }
+        }
+        assertEquals("cover",fetch(720))
+        app.session = session
+        app.api.assets!!.offline = true
+        assertEquals("cover",fetch(128))
+        app.session = Session(server.url("/"),"other","token2")
+        app.api.assets!!.offline = true
+        assertEquals(true,runCatching { fetch(720) }.exceptionOrNull() is java.io.IOException)
+        app.session = session
+    }
+
     @Test fun remoteScreenRoutesLibraryAndWaitsForPauseAck() {
         val session = (RuntimeEnvironment.getApplication() as Aurral).session!!
         val song = Track(8,2,"Remota","Lua")
@@ -455,10 +478,10 @@ class BrowseUiTest {
         ws = MockResponse().withWebSocketUpgrade(object : okhttp3.WebSocketListener() {
             override fun onMessage(socket: okhttp3.WebSocket, text: String) {
                 val msg = org.json.JSONObject(text)
-                fun reply(data: org.json.JSONObject) { socket.send(data.put("channel","player-connect").put("fromClientId","desk").toString()) }
+                fun reply(data: org.json.JSONObject) { socket.send(data.put("channel","player-connect").put("fromClientId",msg.text("targetClientId").ifBlank { "desk" }).toString()) }
                 when (msg.text("type")) {
-                    "player_hello" -> reply(org.json.JSONObject("""{"type":"player_roster","devices":[{"clientId":"desk","name":"PC","kind":"desktop"}]}"""))
-                    "player_attach" -> if (msg.text("targetClientId") == "desk") reply(org.json.JSONObject().put("type","player_state")
+                    "player_hello" -> reply(org.json.JSONObject("""{"type":"player_roster","devices":[{"clientId":"desk","name":"PC","kind":"desktop"},{"clientId":"second","name":"Sala","kind":"desktop"}]}"""))
+                    "player_attach" -> if (msg.text("targetClientId") in listOf("desk","second")) reply(org.json.JSONObject().put("type","player_state")
                         .put("state",org.json.JSONObject(snapshot.toString()).put("currentTrack",snapshot.getJSONArray("queue").get(0))
                             .put("queueIncluded",true).put("isPlaying",true).put("duration",60)))
                     "player_command" -> {
@@ -485,8 +508,19 @@ class BrowseUiTest {
         ui.waitUntil(5000) { ui.onAllNodesWithText("Onda").fetchSemanticsNodes(); "play_queue" in commands }
         ui.runOnIdle { assertEquals(false,player.playWhenReady) }
         ui.onNodeWithContentDescription("Dispositivos").performClick()
+        waitText("Mover reprodução para Sala")
+        ui.onNodeWithText("Mover reprodução para Sala").performScrollTo().performClick()
+        ui.onNodeWithText("Mover").performClick()
+        ui.waitUntil(5000) { ui.waitForIdle(); pauseAck.get() != null }
+        assertEquals(false,"transfer_in" in commands)
+        pauseAck.getAndSet(null)!!.invoke()
+        waitText("Controlando Sala")
+        ui.waitUntil(5000) { ui.waitForIdle(); "transfer_in" in commands }
+        ui.runOnIdle { assertEquals(false,player.playWhenReady) }
+        ui.onNodeWithContentDescription("Voltar").performClick()
+        ui.onNodeWithContentDescription("Dispositivos").performClick()
         waitText("Trazer reprodução para cá")
-        ui.onNodeWithText("Trazer reprodução para cá").performClick()
+        ui.onNodeWithText("Trazer reprodução para cá").performScrollTo().performClick()
         ui.onNodeWithText("Mover").performClick()
         ui.waitUntil(5000) { ui.onAllNodesWithText("Este dispositivo").fetchSemanticsNodes(); pauseAck.get() != null }
         ui.runOnIdle {
@@ -526,6 +560,20 @@ class BrowseUiTest {
         ui.onNodeWithText("Português").performClick()
         waitText("Armazenamento")
         assertEquals(false, prefs.getBoolean("english", true))
+    }
+
+    @Test fun flowEditorSavesSourceCountsOnlyAfterConfirmation() {
+        ui.onNodeWithText("Mais").performClick()
+        waitText("Flows")
+        ui.onNodeWithText("Flows").performClick()
+        waitText("Meu Flow")
+        ui.onNodeWithText("Meu Flow").performClick()
+        waitText("Mix · 30 faixas")
+        ui.onNodeWithContentDescription("Mais faixas de Descobrir").performClick()
+        waitText("Mix · 35 faixas")
+        assertEquals(0,requests.get())
+        ui.onNodeWithText("Salvar").performClick()
+        ui.waitUntil(5000) { requests.get() == 1 }
     }
 
     @Test fun editorShowsPendingTracksAndConfirmsRemoval() {

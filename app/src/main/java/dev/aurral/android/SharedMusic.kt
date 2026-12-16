@@ -135,7 +135,9 @@ internal class SharedMusic(private val context: Context) {
         }
         File(dir,"organized").createNewFile()
         source.delete()
-        if (previous != null && previous!=uri) runCatching { remove(previous) }
+        val linked=File(dir,"linked")
+        if (linked.exists()) linked.delete()
+        else if (previous != null && previous!=uri) runCatching { remove(previous) }
     }
 
     suspend fun compress(pointer: File, song: Track, rate: Int, skip: (Skip)->Unit): Long {

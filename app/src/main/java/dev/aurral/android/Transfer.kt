@@ -90,10 +90,9 @@ internal class Handoff {
         incoming = snapshot
     }
     fun cancel() { incoming = null }
+    fun take(): JSONObject = requireNotNull(incoming).also { cancel() }
     fun commit(player: Player, session: Session) {
-        val data = requireNotNull(incoming)
-        cancel()
-        player.importQueue(session,data)
+        player.importQueue(session,take())
     }
 }
 

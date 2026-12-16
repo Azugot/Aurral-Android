@@ -1,5 +1,6 @@
 package dev.aurral.android
 
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -142,5 +143,47 @@ internal fun PlaylistImage(list: MusicList, modifier: Modifier, fallback: @Compo
         if (!loaded) fallback()
         if (source != null) AsyncImage(source.toString(), null, art.loader, Modifier.matchParentSize(),
             contentScale = ContentScale.Crop, onSuccess = { loaded = true }, onError = { loaded = false })
+    }
+}
+
+// A small separable Gaussian keeps the cost independent of screen resolution, even on API 26.
+private fun gaussian(source: android.graphics.Bitmap): android.graphics.Bitmap {
+    val n = 64
+    val input = IntArray(n*n)
+    android.graphics.Bitmap.createScaledBitmap(source,n,n,true).getPixels(input,0,n,0,0,n,n)
+    val kernel = (-15..15).map { kotlin.math.exp(-it*it / 50.0) }
+    val sum = kernel.sum()
+    fun pass(pixels: IntArray) = IntArray(n*n) { index ->
+        val x = index % n
+        val y = index / n
+        var r = 0.0
+        var g = 0.0
+        var b = 0.0
+        kernel.forEachIndexed { i, k ->
+            val c = pixels[y*n + (x+i-15).coerceIn(0,n-1)]
+            r += ((c shr 16) and 255)*k
+            g += ((c shr 8) and 255)*k
+            b += (c and 255)*k
+        }
+        android.graphics.Color.rgb((r/sum).toInt(),(g/sum).toInt(),(b/sum).toInt())
+    }.let { blurred -> IntArray(n*n) { blurred[(it%n)*n+it/n] } }
+    return android.graphics.Bitmap.createBitmap(pass(pass(input)),n,n,android.graphics.Bitmap.Config.ARGB_8888)
+}
+
+@Composable
+internal fun BlurredCover(path: String) {
+    val art = LocalArt.current
+    val context = LocalContext.current
+    val bitmap by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null,art,path) {
+        value = null
+        val url = artworkUrl(art.session.url,path) ?: return@produceState
+        val result = art.loader.execute(coil.request.ImageRequest.Builder(context)
+            .data(url.toString()).size(96).allowHardware(false).build())
+        val raw = (result.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap ?: return@produceState
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { gaussian(raw).asImageBitmap() }
+    }
+    bitmap?.let {
+        Image(it,null,Modifier.fillMaxSize(),contentScale=ContentScale.Crop)
+        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface.copy(alpha=.65f)))
     }
 }

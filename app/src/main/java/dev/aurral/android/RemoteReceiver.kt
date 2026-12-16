@@ -112,15 +112,7 @@ internal class RemoteReceiver(private val session: Session, private val player: 
                         val wanted = List(order.length()) { order.getString(it) }
                         require(ids.sorted() == wanted.sorted())
                         val desired = indices.take(start) + wanted.map { indices[start + ids.indexOf(it)] }
-                        val actual = indices.indices.toMutableList()
-                        shuffleModeEnabled = false
-                        desired.forEachIndexed { i,id ->
-                            val old = actual.indexOf(id)
-                            if (old != i) {
-                                moveMediaItem(old,i)
-                                actual.add(i,actual.removeAt(old))
-                            }
-                        }
+                        applyPlaybackOrder(desired)
                     }
                     "play_queue","add_to_queue","queue_next" -> {
                         val rows = cmd.objects("tracks")
@@ -154,5 +146,18 @@ internal class RemoteReceiver(private val session: Session, private val player: 
         if (!ok) reply.put("error",tr("Comando indisponível", "Command unavailable"))
         socket?.send(reply.put("ok",ok).toString())
         publish(false)
+    }
+}
+
+internal fun Player.applyPlaybackOrder(desired: List<Int>) {
+    require(desired.sorted() == (0 until mediaItemCount).toList())
+    val actual = desired.indices.toMutableList()
+    shuffleModeEnabled = false
+    desired.forEachIndexed { i,id ->
+        val old = actual.indexOf(id)
+        if (old != i) {
+            moveMediaItem(old,i)
+            actual.add(i,actual.removeAt(old))
+        }
     }
 }

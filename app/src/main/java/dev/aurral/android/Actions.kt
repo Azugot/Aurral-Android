@@ -142,6 +142,7 @@ internal fun PlaylistActions(list: MusicList, session: Session, online: Boolean,
             val path = if (list.flow) "flows/" else "library/playlists/"
             context.shareText(list.name + "\n" + session.url.resolve(path)!!.withId(list.id))
         }
+        if (online && list.flow) Action(R.drawable.ic_tune,tr("Editar flow","Edit flow"),true) { dismiss();edit(EditSection.MANAGE) }
         if (online && !list.flow && list.browse.isEmpty()) {
             fun open(section: EditSection) { dismiss(); edit(section) }
             if (!list.synced) Action(0,tr("Adicionar músicas","Add songs"),true) { open(EditSection.ADD) }

@@ -20,10 +20,12 @@ import androidx.compose.ui.unit.*
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 
-internal enum class PlayerStyle(val label: String) {
+internal enum class PlayerStyle(private val title: String) {
     SIMPLE("Simple"), HALF_LIGHT("Half Light"), HALF_DARK("Half Dark"),
     FULL_LIGHT("Full Light"), FULL_DARK("Full Dark"), SOLID("Full Dark Only"),
-    MIX("Full Mix"), DARKER("Full Mix Darker"), BLACK("Full Mix Black");
+    MIX("Full Mix"), DARKER("Full Mix Darker"), BLUR("Blurred cover"), BLACK("Full Mix Black");
+
+    val label get() = if (this == BLUR) tr("Capa desfocada",title) else title
 
     fun brush(colors: Pair<Color,Color>, light: Boolean): Brush {
         val base = if (light) Color(0xFFF6F3EA) else Color(0xFF141318)
@@ -35,7 +37,7 @@ internal enum class PlayerStyle(val label: String) {
             FULL_LIGHT -> listOf(a,base)
             FULL_DARK -> listOf(b,base)
             SOLID -> listOf(b,b)
-            MIX -> listOf(a,b)
+            MIX, BLUR -> listOf(a,b)
             DARKER -> listOf(a,b,lerp(b,base,.52f))
             BLACK -> listOf(a,b,if (light) Color.White else Color.Black)
         }
@@ -59,6 +61,7 @@ internal fun PlayerBackdrop(path: String) {
     }
     val colors = if (style == PlayerStyle.SIMPLE) sample else coverColors(path)
     Spacer(Modifier.fillMaxSize().background(style.brush(colors,!MaterialTheme.colorScheme.isDark)))
+    if (style == PlayerStyle.BLUR) BlurredCover(path)
 }
 
 @Composable

@@ -74,12 +74,15 @@ private fun RemoteQueue(data: JSONObject, enabled: Boolean, modifier: Modifier, 
     val start = (data.optInt("currentIndex",-1)+1).coerceAtLeast(0)
     val upcoming = (start until (order?.length() ?: songs.size)).mapNotNull { songs.getOrNull(order?.optInt(it) ?: it) }
     fun edit(type: String) = JSONObject().put("type",type).put("revision",data.optLong("revision"))
-    LazyColumn(modifier.fillMaxWidth()) {
-        item {
+    val keys = upcoming.map { it.text("entryId") }
+    DragRows(keys, enabled && keys.none { it.isBlank() }, { from,to ->
+        val ids = keys.toMutableList()
+        ids.add(to,ids.removeAt(from))
+        send(edit("reorder_upcoming").put("entryIds",JSONArray(ids)))
+    }, modifier.fillMaxWidth(), header = {
             if (upcoming.isEmpty()) Text(tr("Sem próximas faixas disponíveis.", "No more tracks available."),Modifier.padding(vertical = 24.dp))
             else TextButton({ send(edit("clear_upcoming")) },enabled = enabled) { Text(tr("Limpar próximas", "Clear upcoming")) }
-        }
-        items(upcoming.size) { i ->
+    }) { i ->
             val row = upcoming[i]
             Row(verticalAlignment = Alignment.CenterVertically) {
                 val track = remember(row) { runCatching { row.remoteTrack() }.getOrNull() }
@@ -99,6 +102,5 @@ private fun RemoteQueue(data: JSONObject, enabled: Boolean, modifier: Modifier, 
                     Icon(Icons.Default.Close,tr("Remover da fila remota", "Remove from remote queue"))
                 }
             }
-        }
     }
 }

@@ -747,6 +747,29 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun scanMusic(tree:android.net.Uri?) {
+        val session=app.session ?: return
+        if (batch?.isActive==true || downloads.isNotEmpty()) {
+            notices.trySend(tr("Aguarde os downloads.","Wait for downloads to finish."))
+            return
+        }
+        batch=viewModelScope.launch {
+            progress.value=tr("Lendo pasta","Reading folder")
+            try {
+                notices.send(scanFolder(app,session,tree) { progress.value=it })
+            } catch(e:CancellationException) { throw e }
+            catch(e:Exception) { notices.send(message(e)) }
+            finally {
+                if(app.session===session) {
+                    progress.value=""
+                    withContext(kotlinx.coroutines.NonCancellable) { updateGroups(session) }
+                    tabs.remove(Tab.LIBRARY)
+                    if(state.value.kind=="offline" || state.value.parent!=null) refresh()
+                }
+            }
+        }
+    }
+
     fun checkMovedFiles() {
         val session=app.session ?: return
         if(batch?.isActive==true || downloads.isNotEmpty()) return

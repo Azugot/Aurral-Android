@@ -57,6 +57,25 @@ internal class Offline(root: File, private val session: Session, context: androi
         }
     }
 
+    fun link(song:Track, file:Child):Boolean {
+        val target=entry(song)
+        if(target.exists()) return false
+        folder.mkdirs()
+        val tmp=File(folder,"."+java.util.UUID.randomUUID())
+        check(tmp.mkdir())
+        try {
+            File(tmp,"shared").writeText(file.uri.toString())
+            File(tmp,"linked").writeText(file.name)
+            File(tmp,"single").createNewFile()
+            File(tmp,"organized").createNewFile()
+            File(tmp,"bytes").writeText(file.size.toString())
+            File(tmp,"song").writeText(JSONObject().put("id",song.id).put("albumId",song.albumId)
+                .put("artist",song.artist).put("album",song.album).put("title",song.title)
+                .put("artists",org.json.JSONArray(song.credits)).toString())
+            return tmp.renameTo(target)
+        } finally { if(tmp.exists()) tmp.deleteRecursively() }
+    }
+
     fun resolve(uri: String): File? {
         if (uri.startsWith(jobs)) return audio(File(folder,"job-" + digest(uri))).takeIf { it.isFile && it.length() > 0 }
         if (!uri.startsWith(prefix)) return null
@@ -146,10 +165,10 @@ internal class Offline(root: File, private val session: Session, context: androi
         }
     }
 
-    suspend fun move(song:Track) = withContext(Dispatchers.IO) { shared!!.move(entry(song),song) }
+    suspend fun move(song:Track) = withContext(Dispatchers.IO) { !File(entry(song),"linked").exists() && shared!!.move(entry(song),song) }
 
     fun remove(song: Track) {
-        shared?.delete(File(entry(song),"shared"))
+        if(!File(entry(song),"linked").exists()) shared?.delete(File(entry(song),"shared"))
         if (!entry(song).deleteRecursively()) throw IOException()
     }
     private val groups = File(root, "groups/$owner")

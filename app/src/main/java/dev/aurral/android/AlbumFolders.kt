@@ -13,7 +13,7 @@ internal fun Track.folderName() = album.map {
     if(it in "/\\:*?\"<>|" || it.isISOControl()) '_' else it
 }.joinToString("").take(60).trim(' ','.').ifBlank { "Singles" }
 
-private data class Child(val uri:Uri,val name:String,val directory:Boolean,val size:Long)
+internal data class Child(val uri:Uri,val name:String,val directory:Boolean,val size:Long)
 
 private fun ContentResolver.children(tree:Uri,id:String):List<Child> {
     val path=Docs.buildChildDocumentsUriUsingTree(tree,id)
@@ -35,7 +35,7 @@ internal fun albumFolder(resolver:ContentResolver,tree:Uri,name:String):Uri {
         ?: throw IOException()
 }
 
-private fun ContentResolver.inventory(tree:Uri?):List<Child> = buildList {
+internal fun ContentResolver.inventory(tree:Uri?):List<Child> = buildList {
     if(tree!=null) {
         val folders=ArrayDeque<String>()
         val visited=mutableSetOf<String>()
@@ -69,8 +69,9 @@ internal fun ContentResolver.relink(missing:List<File>):Boolean {
             val bytes=File(dir,"bytes").takeIf { it.exists() }?.readText()?.toLongOrNull() ?: continue
             val data=org.json.JSONObject(File(dir,"song").readText())
             val key=data.text("job").takeIf { it.isNotBlank() }?.let { "job:$it" } ?: data.text("id")
-            val fingerprint="("+digest(key).take(8)+")"
-            val match=candidates.singleOrNull { it.size==bytes && it.name.contains(fingerprint) } ?: continue
+            val external=File(dir,"linked")
+            val fingerprint=if(external.exists()) external.readText() else "("+digest(key).take(8)+")"
+            val match=candidates.singleOrNull { it.size==bytes && (if(external.exists()) it.name==fingerprint else it.name.contains(fingerprint)) } ?: continue
             val temp=File.createTempFile("link",".tmp",dir)
             temp.writeText(match.uri.toString())
             if(temp.renameTo(pointer)) changed=true

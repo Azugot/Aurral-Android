@@ -171,7 +171,6 @@ class AurralApi(client: OkHttpClient = OkHttpClient()) {
         val byId = albums.associateBy { it.id }
         val selected = parent?.takeUnless { it.artist }?.id
         val items = if (kind != "tracks") emptyList() else data.objects("tracks").mapNotNull { track ->
-            if (!track.optBoolean("available")) return@mapNotNull null
             val files = track.objects("files").filter { it.optBoolean("available") && it.optLong("albumId") > 0 }
             val album = files.firstOrNull { it.optLong("albumId") == selected }?.optLong("albumId")
                 ?: selected ?: files.firstOrNull()?.optLong("albumId") ?: track.optJSONArray("albums")?.optJSONObject(0)?.optLong("albumId")
@@ -180,6 +179,7 @@ class AurralApi(client: OkHttpClient = OkHttpClient()) {
             val artist = track.text("artistName").ifBlank { info?.subtitle.orEmpty() }
             Track(track.getLong("id"), album, track.getString("title"), artist, info?.title.orEmpty(),
                 track.text("identityKey").takeIf { it.isNotBlank() }?.let { "song:$it" }, track.optBoolean("userFavorite"), credits = track.credits())
+                .takeIf { track.optBoolean("available") || (selected != null && assets?.session === session && assets?.hasLocal(it) == true) }
         }
         val entries = if (selected == null) emptyList() else {
             val ids = items.map { it.id }.toSet()

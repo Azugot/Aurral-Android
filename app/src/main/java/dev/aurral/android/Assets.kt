@@ -26,6 +26,7 @@ private fun File.atomic(bytes: ByteArray) {
 
 internal class Assets(private val app: Aurral, val session: Session) {
     @Volatile var offline = false
+    fun hasLocal(song: Track) = app.downloaded.value.containsKey(song.stream(session.url).toString())
     val cache = File(app.cacheDir, "browse/" + session.ownerKey)
     private val saved = File(app.noBackupFilesDir,"extras/" + session.ownerKey)
     private fun picture(url: HttpUrl) = File(saved, digest(url.encodedPath) + ".image")
@@ -56,19 +57,25 @@ internal class Assets(private val app: Aurral, val session: Session) {
         val image = allowedArtwork(session.url,url)
         if (!image && path !in setOf("library","library/home","discover","lyrics","search/library","search/unified","playlists/status") &&
             !path.startsWith("discover/playlists") && !path.startsWith("playlists/jobs/")) return chain.proceed(request)
-        val key = if (image) url.newBuilder().removeAllQueryParameters("w").build().toString()
+        val cacheBase = if (image) url.newBuilder().removeAllQueryParameters("w").build().toString()
             else if (path == "lyrics") url.newBuilder().removeAllQueryParameters("durationMs").build().toString()
             else url.toString()
+        val small = (url.queryParameter("w")?.toIntOrNull() ?: 720) <= 200
+        val key = if (!image) cacheBase else if (small) "thumb:$cacheBase" else "art:$cacheBase"
         val playlist = path == "playlists/status" || path.startsWith("playlists/jobs/")
         val file = File(if (playlist) File(saved,"playlists") else cache,digest(key))
-        fun cached(): Response? {
-            val bytes = (if (image) read(picture(url)) else null) ?: read(file) ?: return null
+        fun cached(fallback: Boolean = true): Response? {
+            val bytes = read(file) ?: (if (image && fallback) {
+                read(picture(url)) ?: read(File(cache,digest(if (small) "art:$cacheBase" else "thumb:$cacheBase")))
+                    ?: read(File(cache,digest(cacheBase)))
+            } else null) ?: return null
             return Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200).message("Local")
                 .body(bytes.toResponseBody((if (image) "image/jpeg" else "application/json").toMediaType())).build()
         }
         if (offline || !app.connected(session)) return cached() ?: throw IOException("offline")
-        if (image && (url.queryParameter("w")?.toIntOrNull() ?: 0) <= 200 && file.lastModified() > System.currentTimeMillis()-86400000) cached()?.let { return it }
+        if (image && file.lastModified() > System.currentTimeMillis()-86400000) cached(false)?.let { return it }
         val response = try { chain.proceed(request) } catch (e: IOException) { return cached() ?: throw e }
+        if (image && response.code in 500..599) cached()?.let { response.close(); return it }
         if (response.code == 200 && app.session === session && response.body?.contentType()?.type == (if (image) "image" else "application")) {
             runCatching {
                 val bytes = response.peekBody(4_194_305).bytes()
