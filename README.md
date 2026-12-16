@@ -13,9 +13,18 @@
   <a href="https://github.com/Azugot/Aurral-Android/issues">Report an issue</a>
 </p>
 
-> I wanted to use Aurral on my phone, but I didn’t want it to be a web app. I also wanted it to be an offline player, so here we are.
+> I wanted to use Aurral on my phone, but I didn’t want it to be a web app like the official [Aurral Pocket](https://github.com/dylfrancis/aurral-pocket) so here we are.
 
 Requires **Android 8.0 or later** and an account on an Aurral server. The client targets the [Aurral 3.4.0 API v2 contract](https://github.com/lklynet/aurral/blob/v3.4.0/docs/src/content/docs/api/app-contract.mdx).
+
+## Support the Aurral developers!
+[Sponsor them](https://github.com/sponsors/lklynet/) or [Buy them a coffee!](https://buymeacoffee.com/lkly)
+
+## AI Disclosure
+This was developed using AI, mostly by GPT Astra. If this is a deal-breaker for you, I strongly recomend the official [Aurral Pocket](https://github.com/dylfrancis/aurral-pocket).
+
+## Personal note
+I am treating this as a personal project, but feel free to submit requests and issues. This project is under [The Unlicense](LICENSE), so do wathever you want with it. Apart from the libs used this is to be treated as Public Domain.
 
 ## Screenshots
 
@@ -128,4 +137,4 @@ The app uses jFLAC 1.5.2 under the LGPL. The [license and library source archive
 
 The interface uses [Plus Jakarta Sans](app/src/main/assets/licenses/plusjakartasans.txt) and [Mona Sans](app/src/main/assets/licenses/monasans.txt), bundled under the SIL Open Font License for offline use.
 
-The launcher icon comes from [Aurral v3.4.0](https://github.com/lklynet/aurral/blob/v3.4.0/frontend/public/icons/aurral-icon-512.png).
+The launcher icon comes from [Aurral v3.4.0](https://github.com/lklynet/aurral/blob/v3.4.0/frontend/public/icons/aurral-icon-512.png
