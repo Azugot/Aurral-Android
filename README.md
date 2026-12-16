@@ -137,4 +137,4 @@ The app uses jFLAC 1.5.2 under the LGPL. The [license and library source archive
 
 The interface uses [Plus Jakarta Sans](app/src/main/assets/licenses/plusjakartasans.txt) and [Mona Sans](app/src/main/assets/licenses/monasans.txt), bundled under the SIL Open Font License for offline use.
 
-The launcher icon comes from [Aurral v3.4.0](https://github.com/lklynet/aurral/blob/v3.4.0/frontend/public/icons/aurral-icon-512.png
+The launcher icon comes from [Aurral v3.4.0](https://github.com/lklynet/aurral/blob/v3.4.0/frontend/public/icons/aurral-icon-512.png).
