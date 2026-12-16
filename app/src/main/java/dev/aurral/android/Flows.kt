@@ -65,7 +65,6 @@ internal fun FlowManager(session:Session, model:LibraryModel, initial:String, cl
     suspend fun reload() {
         flows=api.request(root.withId("status"),session.token,routeIp=session.routeIp).objects("flows")
     }
-    LaunchedEffect(session) { run { reload() } }
     fun submit(path:String,method:String="POST",body:JSONObject?=JSONObject(),removed:Boolean=false) = run {
         val url=path.split('/').fold(root) { u,s -> u.withId(s) }
         val result=api.request(url,session.token,body,session.routeIp,verb=method)
@@ -83,6 +82,7 @@ internal fun FlowManager(session:Session, model:LibraryModel, initial:String, cl
         }
     }
     Dialog(::back,DialogProperties(usePlatformDefaultWidth=false,decorFitsSystemWindows=false)) {
+        LaunchedEffect(session) { run { reload() } }
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.safeDrawingPadding().imePadding().padding(horizontal=16.dp)) {
                 Row(verticalAlignment=Alignment.CenterVertically) {
