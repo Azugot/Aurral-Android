@@ -24,20 +24,24 @@ internal suspend fun Aurral.findDuration(song: Track): Long = withContext(Dispat
     }
     if (api.blocked || api.assets?.offline == true || session !== owner || song.title.isBlank()) return@withContext 0L
     try {
-        val url = owner.url.resolve("api/library")!!.newBuilder()
-            .addQueryParameter("kind","tracks")
-            .addQueryParameter("query",song.title)
-            .addQueryParameter("pageSize","100")
-            .apply { if (song.albumId > 0) addQueryParameter("albumId",song.albumId.toString()) }
-            .build()
-        val rows = api.request(url,owner.token,routeIp=owner.routeIp).objects("tracks")
-        val row = if (song.id > 0) rows.firstOrNull { it.optLong("id") == song.id }
-            else rows.singleOrNull { musicKey(it.text("title")) == musicKey(song.title) &&
-                musicKey(it.text("artistName")) == musicKey(song.artist) }
+        val row = libraryMetadata(owner,song)
         row?.audioDuration(song.albumId) ?: 0L
     } catch (e: CancellationException) {
         throw e
     } catch (_: Exception) {
         0L
     }
+}
+
+internal suspend fun Aurral.libraryMetadata(owner: Session, song: Track): org.json.JSONObject? {
+    val url = owner.url.resolve("api/library")!!.newBuilder()
+        .addQueryParameter("kind","tracks")
+        .addQueryParameter("query",song.title)
+        .addQueryParameter("pageSize","100")
+        .apply { if (song.albumId > 0) addQueryParameter("albumId",song.albumId.toString()) }
+        .build()
+    val rows = api.request(url,owner.token,routeIp=owner.routeIp).objects("tracks")
+    return if (song.id > 0) rows.firstOrNull { it.optLong("id") == song.id }
+        else rows.singleOrNull { musicKey(it.text("title")) == musicKey(song.title) &&
+            musicKey(it.text("artistName")) == musicKey(song.artist) }
 }

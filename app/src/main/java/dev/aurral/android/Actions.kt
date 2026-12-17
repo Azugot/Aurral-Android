@@ -91,6 +91,7 @@ internal fun TrackActions(track: Track, saved: Boolean, saving: Boolean, dismiss
                 Text(track.title, style = headingStyle(24))
                 Text(listOf(track.artist, track.album).filter { it.isNotBlank() }.joinToString(" · "))
                 DownloadMark(track)
+                AudioDetails(track)
                 TextButton({ info = false }) { Text(tr("Voltar", "Back")) }
             }
         } else {

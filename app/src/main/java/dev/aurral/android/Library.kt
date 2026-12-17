@@ -111,19 +111,15 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
         }
     }
     val visibleTracks = remember(screen.tracks,screen.entries,playlistFilter) {
-        val query = playlistFilter.orEmpty().trim()
+        val query = MusicQuery(playlistFilter.orEmpty())
         if (screen.entries.isNotEmpty() && screen.entries.count { it.ready } == screen.tracks.size) {
             var index=0
             return@remember screen.entries.mapIndexedNotNull { pos, row ->
                 val value = if(row.ready) index++ else -pos-1
-                value.takeIf { query.isBlank() || row.title.contains(query,true) || row.artist.contains(query,true) }
+                value.takeIf { query.matches(row.title,row.artist) }
             }
         }
-        val q = playlistFilter.orEmpty().trim()
-        screen.tracks.indices.filter { i ->
-            val t = screen.tracks[i]
-            q.isEmpty() || listOf(t.title, t.artist, t.album).any { it.contains(q, true) }
-        }
+        screen.tracks.indices.filter { query.matches(screen.tracks[it]) }
     }
     val play: (Int) -> Unit = { playTracks(screen.tracks,it) }
     val queueTracks: (List<Track>,Boolean) -> Unit = { tracks,next ->
@@ -138,6 +134,9 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
     }
     val enqueue: (Track, Boolean) -> Unit = { track, next -> queueTracks(listOf(track), next) }
     val app = context.applicationContext as Aurral
+    val sync = app.playlistSync
+    val keeping by sync.selected.collectAsStateWithLifecycle()
+    val syncing by sync.progress.collectAsStateWithLifecycle()
     val startRadio: (Track) -> Unit = { song ->
         if (route.selected) route.submit?.invoke(org.json.JSONObject().put("type", "start_radio")
             .put("first", song.remoteRow(session)).put("seed", song.seed()).put("label", song.title.take(200)))
@@ -161,6 +160,11 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
                 leadingIcon = { if (ready) Icon(Icons.Default.CheckCircle,tr("Remover download", "Remove download"),tint = Color(0xFF35BF75))
                     else Icon(painterResource(R.drawable.ic_download),null) },
                 enabled = batch.isEmpty() && pending.none { it.startsWith("save:") } && (ready || !disconnected))
+            screen.mix?.let { playlist ->
+                FilterChip(id in keeping, {
+                    if (id in keeping) sync.forget(session,id) else sync.keep(session,playlist)
+                }, { Text(tr("Manter baixada","Keep downloaded")) },Modifier.padding(start=8.dp))
+            }
             if (!ready && id in saved) TextButton({ model.deleteGroup(id) },enabled = batch.isEmpty()) { Text(tr("Remover", "Remove")) }
         }
     }
@@ -248,6 +252,19 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
                         if (screen.query.isNotEmpty()) IconButton({ model.search("") }) { Icon(Icons.Default.Close, tr("Limpar", "Clear")) }
                     })
             }
+            if (root && screen.tab == Tab.SEARCH && !disconnected) {
+                Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal=16.dp),
+                    horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                    Availability.entries.forEach { source ->
+                        val label = when (source) {
+                            Availability.ALL -> tr("Tudo","All")
+                            Availability.DEVICE -> tr("Neste aparelho","On device")
+                            Availability.SERVER -> tr("No servidor","On server")
+                        }
+                        FilterChip(screen.availability == source,{ model.availability(source) },{ Text(label) })
+                    }
+                }
+            }
             if (browsing) Filters(screen,model)
             if (browsing && (screen.genre.isNotEmpty() || screen.sort.isNotEmpty())) {
                 val label = screen.genre.ifEmpty { Shelf(screen.sort, emptyList()).title }
@@ -260,6 +277,10 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
                     Text(tr("Offline · conteúdo salvo", "Offline · saved content"), Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
                     TextButton({ if (forced) model.offlineMode(false) else model.reconnect() }) { Text(tr("Reconectar", "Reconnect")) }
                 }
+            }
+            if (syncing.isNotEmpty()) {
+                Text(syncing,Modifier.padding(horizontal=16.dp),maxLines=1,overflow=TextOverflow.Ellipsis)
+                LinearProgressIndicator(Modifier.fillMaxWidth())
             }
             if (batch.isNotEmpty()) Row(Modifier.fillMaxWidth().clickable { showCenter=true }.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
@@ -544,6 +565,8 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
             ListItem(headlineContent={ Text(tr("Modo offline","Offline mode")) },
                 supportingContent={ Text(tr("Usar apenas conteúdo salvo","Use saved content only")) },
                 trailingContent={ Switch(forced,model::offlineMode) })
+            SyncSettings(sync,session)
+            HorizontalDivider()
             ConversionSettings(compact)
             Row(verticalAlignment=Alignment.CenterVertically) {
                 Text(tr("Economizar espaço", "Save space"),Modifier.weight(1f),fontWeight=FontWeight.Bold)

@@ -16,8 +16,8 @@ android {
         applicationId = "dev.aurral.android"
         minSdk = 26
         targetSdk = 35
-        versionCode = 27
-        versionName = "0.18.1-dev"
+        versionCode = 28
+        versionName = "0.19.0-dev"
     }
     signingConfigs {
         create("release") {

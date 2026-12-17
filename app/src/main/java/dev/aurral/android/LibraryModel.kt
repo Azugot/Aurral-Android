@@ -34,6 +34,7 @@ data class Screen(
     val busy: Boolean = false,
     val error: String? = null,
     val query: String = "",
+    val availability: Availability = Availability.ALL,
     val favorites: Boolean = false,
     val tracks: List<Track> = emptyList(),
     val next: Int? = null,
@@ -120,6 +121,7 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
     private val downloads = mutableMapOf<String, Job>()
 
     private var batch: Job? = null
+    private val storageBusy get() = batch?.isActive == true || app.playlistSync.busy
     val saved = MutableStateFlow<Map<String,Boolean>>(emptyMap())
     private suspend fun updateGroups(session: Session) {
         val (known,index) = withContext(Dispatchers.IO) {
@@ -134,7 +136,7 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
     internal val center = DownloadCenter()
     private var lastGroup: Screen? = null
     fun retryFailed() {
-        if (batch?.isActive == true || downloads.isNotEmpty() || disconnected.value) return
+        if (storageBusy || downloads.isNotEmpty() || disconnected.value) return
         val group = lastGroup
         if (group != null) downloadAll(group)
         else center.failed().forEach { offline(it,false) }
@@ -146,6 +148,7 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
         manualOffline.value = on
         app.streaming.edit().putBoolean("offline",on).apply()
         app.api.blocked = on
+        app.playlistSync.schedule()
         if (on) {
             setOffline(true)
             app.api.http.dispatcher.cancelAll()
@@ -207,6 +210,7 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
     }
     override fun onCleared() {
         runCatching { net?.unregisterNetworkCallback(callback) }
+        app.playlistSync.foregroundBusy = null
         super.onCleared()
     }
     private fun clearNavigation() {
@@ -228,6 +232,17 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
     }
 
     init {
+        app.playlistSync.foregroundBusy = { batch?.isActive == true || downloads.isNotEmpty() || state.value.session == null }
+        viewModelScope.launch {
+            app.playlistSync.changed.collect { revision ->
+                val owner = app.session
+                if (revision > 0 && owner != null) {
+                    updateGroups(owner)
+                    tabs.remove(Tab.LIBRARY)
+                    if (state.value.kind == "offline") refresh()
+                }
+            }
+        }
         net?.registerDefaultNetworkCallback(callback)
         viewModelScope.launch {
             app.playbackSource.networkChecks.collect { checkNetwork() }
@@ -449,9 +464,11 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun refresh(screen: Screen = state.value) = show(fresh(screen.tab).copy(
-        includeEmpty=screen.includeEmpty, parent = screen.parent, mix = screen.mix, genre = screen.genre, sort = screen.sort, group = screen.group, kind = screen.kind, query = screen.query, favorites = screen.favorites))
+        availability=screen.availability, includeEmpty=screen.includeEmpty, parent = screen.parent, mix = screen.mix, genre = screen.genre, sort = screen.sort, group = screen.group, kind = screen.kind, query = screen.query, favorites = screen.favorites))
 
-    fun search(query: String) = show(fresh().copy(query = query, includeEmpty=state.value.includeEmpty, genre = state.value.genre, sort = state.value.sort, group = state.value.group, kind = state.value.kind,
+    fun availability(value: Availability) = show(fresh(Tab.SEARCH).copy(query=state.value.query,availability=value))
+
+    fun search(query: String) = show(fresh().copy(query = query, availability=state.value.availability, includeEmpty=state.value.includeEmpty, genre = state.value.genre, sort = state.value.sort, group = state.value.group, kind = state.value.kind,
         favorites = state.value.favorites), typing = true)
 
     fun filter(kind: String, favorites: Boolean) =
@@ -503,8 +520,9 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
                 Triple(all,files.cachedGroups(songs,current.includeEmpty),files.savedDates(songs))
             }
             val group = current.group.takeIf { it in groups.indices } ?: -1
+            val query = MusicQuery(current.query)
             val matches = (groups.getOrNull(group)?.tracks ?: entries.map { it.first }).filter {
-                (it.title + " " + it.artist + " " + it.album).contains(current.query.trim(), true)
+                query.matches(it)
             }
             state.value = current.copy(busy = false, tracks = matches, groups = groups, group = group, entries=groups.getOrNull(group)?.entries.orEmpty(), savedDates = dates, bytes = entries.sumOf { it.second })
             return
@@ -557,20 +575,8 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
                 state.value = current.copy(busy = false)
                 return
             }
-            return coroutineScope {
-                val remote = async { secondary { app.api.searchResults(session, term, false) } }
-                val local = secondary { app.api.searchResults(session, term, true) } ?: Results(unavailable = true)
-                state.value = current.copy(local = local, tracks = local.tracks)
-                val catalog = remote.await() ?: Results(unavailable = true)
-                state.value = state.value.copy(
-                    busy = false, catalog = catalog, tracks = (local.tracks + catalog.tracks).distinctBy { it.id },
-                    error = when {
-                        local.unavailable && catalog.unavailable -> tr("Não foi possível pesquisar. Verifique a conexão.", "Search failed. Check your connection.")
-                        local.unavailable -> tr("Pesquisa na biblioteca indisponível.", "Library search unavailable.")
-                        catalog.unavailable -> tr("Catálogo externo indisponível.", "External catalog unavailable.")
-                        else -> null
-                    })
-            }
+            state.value = app.searchMusic(session,current,disconnected.value)
+            return
         }
         val page = app.api.library(session, current.query, current.next ?: 1,
             current.favorites, current.kind, current.parent, current.genre, current.sort)
@@ -679,7 +685,7 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
 
     fun offline(track: Track, remove: Boolean) {
         val session = app.session ?: return
-        if (batch?.isActive == true) return
+        if (storageBusy) return
         val kbps = downloadQuality
         val key = "save:" + track.key
         downloads[key]?.let { it.cancel(); return }
@@ -749,7 +755,7 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
     val compressionReport = MutableStateFlow("")
     fun changeQuality(track:Track,rate:Int?,local:Boolean) {
         val session=app.session ?: return
-        if(batch?.isActive==true || downloads.isNotEmpty()) {
+        if(storageBusy || downloads.isNotEmpty()) {
             notices.trySend(tr("Aguarde os downloads.","Wait for downloads to finish."))
             return
         }
@@ -783,7 +789,7 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
 
     fun compressDownloads() {
         val session = app.session ?: return
-        if (batch?.isActive == true || downloads.isNotEmpty()) {
+        if (storageBusy || downloads.isNotEmpty()) {
             notices.trySend(tr("Aguarde os downloads em andamento.", "Wait for current downloads to finish."))
             return
         }
@@ -827,7 +833,7 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
 
     fun scanMusic(tree:android.net.Uri?) {
         val session=app.session ?: return
-        if (batch?.isActive==true || downloads.isNotEmpty()) {
+        if (storageBusy || downloads.isNotEmpty()) {
             notices.trySend(tr("Aguarde os downloads.","Wait for downloads to finish."))
             return
         }
@@ -850,7 +856,7 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
 
     fun checkMovedFiles() {
         val session=app.session ?: return
-        if(batch?.isActive==true || downloads.isNotEmpty()) return
+        if(storageBusy || downloads.isNotEmpty()) return
         viewModelScope.launch {
             val fixed=withContext(Dispatchers.IO) { runCatching { Offline(app.noBackupFilesDir,session,app).repair() }.getOrDefault(false) }
             if(fixed && app.session===session) {
@@ -862,7 +868,7 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
 
     fun moveDownloads() {
         val session=app.session ?: return
-        if (batch?.isActive==true || downloads.isNotEmpty()) {
+        if (storageBusy || downloads.isNotEmpty()) {
             notices.trySend(tr("Aguarde os downloads.","Wait for downloads to finish."))
             return
         }
@@ -889,8 +895,9 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
     fun cancelBatch() { batch?.cancel() }
 
     fun deleteGroup(key: String) {
-        if (batch?.isActive == true || downloads.isNotEmpty()) return
+        if (storageBusy || downloads.isNotEmpty()) return
         val session = app.session ?: return
+        app.playlistSync.forget(session,key)
         val assets = app.api.assets
         batch = viewModelScope.launch {
             try {
@@ -916,7 +923,7 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun downloadAll(page: Screen = state.value) {
-        if (batch?.isActive == true || downloads.isNotEmpty()) return
+        if (storageBusy || downloads.isNotEmpty()) return
         val session = page.session ?: return
         val title = page.mix?.name ?: page.parent?.title ?: return
         center.clear()
@@ -989,6 +996,12 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
     fun playlistChanged(updated: MusicList? = null, removed: Boolean = false) {
         for (i in history.indices) if (history[i].kind == "lists") history[i] = history[i].copy(busy = true)
         val page = state.value
+        val owner = page.session
+        if (owner != null && page.mix != null) {
+            val key = digest("list:" + page.mix.id)
+            if (removed) app.playlistSync.forget(owner,key)
+            else if (key in app.playlistSync.selected.value) app.playlistSync.keep(owner,updated ?: page.mix)
+        }
         if (removed) up()
         else if (page.kind == "lists") {
             val edited = updated?.copy(revision = System.currentTimeMillis())

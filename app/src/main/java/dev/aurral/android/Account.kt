@@ -44,7 +44,7 @@ internal fun LanguagePicker() {
     }
 }
 
-private enum class Category { HOME, QOL, STREAM, OFFLINE, SERVER, ACCOUNT, ABOUT }
+private enum class Category { HOME, QOL, STREAM, OFFLINE, BACKUP, SERVER, ACCOUNT, ABOUT }
 
 @Composable
 private fun categoryTitle(page: Category) = when (page) {
@@ -52,6 +52,7 @@ private fun categoryTitle(page: Category) = when (page) {
     Category.QOL -> tr("Qualidade de vida","Quality of life (QOL)")
     Category.STREAM -> tr("Qualidade do streaming", "Streaming quality")
     Category.OFFLINE -> tr("Ouvir offline", "Offline listening")
+    Category.BACKUP -> tr("Backup e restauração","Backup and restore")
     Category.SERVER -> tr("Servidor", "Server")
     Category.ABOUT -> tr("Sobre", "About")
     Category.ACCOUNT -> tr("Conta", "Account")
@@ -138,6 +139,8 @@ internal fun AppSettings(session: Session, disconnected: Boolean, receive: Boole
                                 }
                                 Surface(shape = RoundedCornerShape(20.dp)) {
                                     Column {
+                                        CategoryRow(R.drawable.ic_download,categoryTitle(Category.BACKUP),
+                                            tr("Preferências, fila e arquivos","Preferences, queue and files")) { page = Category.BACKUP }
                                         CategoryRow(R.drawable.ic_devices, categoryTitle(Category.SERVER), session.url.host) { page = Category.SERVER }
                                         CategoryRow(R.drawable.ic_person_line, categoryTitle(Category.ACCOUNT), session.username) { page = Category.ACCOUNT }
                                         CategoryRow(R.drawable.ic_info_line, categoryTitle(Category.ABOUT), "Aurral Android · $version") { page = Category.ABOUT }
@@ -197,6 +200,7 @@ internal fun AppSettings(session: Session, disconnected: Boolean, receive: Boole
                                 Text(if (compact) "AAC · $rate kbps" else tr("Qualidade original", "Original quality"), color = colors.primary)
                                 storage()
                             }
+                            Category.BACKUP -> BackupControls()
                             Category.SERVER -> {
                                 ServerAddresses(disconnected,reconnect)
                                 session.routeIp?.let { Text("DNS · $it") }

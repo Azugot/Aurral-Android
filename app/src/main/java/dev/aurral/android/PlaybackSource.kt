@@ -125,6 +125,15 @@ internal class PlaybackSource(private val app: Aurral) : Player.Listener {
         audio.prepare()
     }
 
+    fun restoreQueue(owner: Session, queue: SavedQueue) {
+        val audio = player ?: return
+        if (app.session !== owner) return
+        audio.pause()
+        audio.setMediaItems(queue.songs.map { it.media(owner.url) },queue.index,queue.position)
+        audio.repeatMode = queue.repeat
+        audio.shuffleModeEnabled = queue.shuffle
+    }
+
     fun details(): String {
         val audio = player ?: return ""
         val origin = origins[current() ?: return ""] ?: return ""

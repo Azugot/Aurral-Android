@@ -50,7 +50,7 @@ Screenshots of the Android app in English, using a sample library. The app also 
 
 - **Discover** shows personalized mixes, editorial playlists, suggested artists, new releases and listening history when available. Use the sliders to reorder or hide Discover sections.
 - **Library** brings together albums, EPs, singles, artists, tracks, playlists and favorites. Start in Overview for genre shortcuts and album shelves. Switch between grid and list views and change the sort order. Use the three-dot menu or long-press a collection to open its actions.
-- **Search and requests** cover your library and the server catalog. Request an individual missing track or the missing tracks in an album, EP, single or playlist. Follow progress in Activity. Available results and request actions depend on your server and account permissions.
+- **Search and requests** cover your library and the server catalog. Combine artist and title words in any order, with or without accents. Filter by availability on your phone or in the server library. Open a track’s info to compare local and server audio details when available. Request an individual missing track or the missing tracks in an album, EP, single or playlist. Follow progress in Activity. Available results and request actions depend on your server and account permissions.
 - **Playlists** can be created, renamed, shared and downloaded. Add tracks through the song menu or search your library, recent plays and suggestions in the playlist editor. Hold and drag tracks to reorder them, or select tracks to remove or move them. Owners can change artwork, collaborators, sync and listening history settings. A synced import follows its source until an owner stops syncing.
 - **Flows** live under **More → Flows**. Set track counts by recommendation source, tune deeper cuts, filter by artists, tags and release years, and choose the weekdays and server time. Run a flow immediately, enable automatic server downloads, show it in Library or save the results as a static playlist. Disabling or deleting a flow can remove its tracks on the server and requires confirmation.
 - **Pull to refresh** by pulling down from the top and releasing with the spinner visible. Reverse the gesture before releasing to cancel.
@@ -84,9 +84,14 @@ Open **More → Settings** to manage appearance, streaming quality, offline list
 - **Offline listening → Offline mode** restricts playback to saved audio and blocks network requests. Turn it off to reconnect.
 - **Streaming quality** lets you set separate Wi-Fi and mobile data limits. Both default to Original. Choose 64, 96, 128, 192, 256 or 320 kbps. At 128 kbps, one hour uses roughly 58 MB of audio. The app requests Aurral’s `maxBitRate` on the next track loaded. It keeps that rate when seeking in the same stream. A metered connection with no identifiable transport uses the mobile limit.
 - Aurral needs server-side transcoding to reduce the bitrate. Older servers may ignore the limit. Seeking can be limited on live transcoded streams. Select Original if playback fails. Offline files, downloads and playback on another device use their own settings.
-- **About** links to both projects and checks GitHub releases. Automatic checks run in the foreground at most once a day. You can turn them off or check manually. Development builds include pre-releases. The app uses a separate HTTPS client for public GitHub requests and opens the release page for manual installation.
+- **About** links to both projects and checks GitHub releases. Automatic checks run in the foreground at most once a day. You can turn them off or check manually. Development builds include pre-releases. Enable automatic updates to download a newer APK into temporary storage and open Android’s installer. The app checks the package name, version and signing certificates before handing it to Android. You may need to allow installs from this source and confirm the update.
+- **Backup and restore** lets you export selected preferences, Discover layout, the saved playback queue and local file references as JSON. Store it privately. It contains listening and file metadata. Audio, credentials and Android folder permissions are excluded. Sign in with the same server address and username, restore the file, select your music folder again and restart the app. Only unique filename and byte-size matches are linked automatically.
 
 ## Offline listening
+
+### Keep a playlist downloaded
+
+Enable **Keep downloaded** on a playlist. Android schedules an initial sync and checks roughly every six hours, subject to power and network constraints. Use **Settings → Offline listening** to request a sync, allow mobile data or change the free-space reserve (512 MB by default). By default sync requires unmetered Wi-Fi. It uses your download quality, reuses matching copies and leaves existing audio in place when tracks leave a playlist or you disable sync.
 
 ### Find music already on your phone
 

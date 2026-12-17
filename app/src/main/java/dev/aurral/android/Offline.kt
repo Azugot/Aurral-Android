@@ -73,6 +73,7 @@ internal class Offline(root: File, private val session: Session, context: androi
             File(tmp,"song").writeText(JSONObject().put("id",song.id).put("albumId",song.albumId)
                 .put("durationMs",song.durationMs).put("favoriteKey",song.favoriteKey).put("favorite",song.favorite)
                 .put("artist",song.artist).put("album",song.album).put("title",song.title)
+                .put("job",song.job).put("history",song.recordHistory).put("artwork",song.artwork)
                 .put("artists",org.json.JSONArray(song.credits)).toString())
             return tmp.renameTo(target)
         } finally { if(tmp.exists()) tmp.deleteRecursively() }
