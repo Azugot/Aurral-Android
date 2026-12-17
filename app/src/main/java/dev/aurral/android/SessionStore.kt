@@ -25,6 +25,7 @@ class Aurral : Application() {
     internal val streaming by lazy { getSharedPreferences("streaming",0) }
     internal val playbackSource = PlaybackSource(this)
     val api = AurralApi()
+    internal val listening = ListeningSync(this)
     internal val downloaded = kotlinx.coroutines.flow.MutableStateFlow<Map<String,java.io.File>>(emptyMap())
     internal val playlistAliases = java.util.concurrent.ConcurrentHashMap<String,String>()
     internal var radio: RadioEngine? = null
@@ -35,6 +36,7 @@ class Aurral : Application() {
             downloaded.value = emptyMap()
             playlistAliases.clear()
             field = value
+            api.routes = value?.let { ServerRoutes(this,it) }
             api.assets = value?.let { Assets(this,it).apply { offline = api.blocked } }
         }
 }

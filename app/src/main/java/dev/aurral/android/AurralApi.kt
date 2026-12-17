@@ -19,7 +19,9 @@ data class Server(
     val url: HttpUrl, val version: String, val pairing: Boolean, val password: Boolean,
     val routeIp: String? = null, val localUsername: String? = null
 )
-class Session(val url: HttpUrl, val username: String, val token: String?, val routeIp: String? = null)
+class Session(val url: HttpUrl, val username: String, val token: String?, val routeIp: String? = null) {
+    internal val ownerKey by lazy { digest(url.toString() + "\u0000" + username) }
+}
 data class Track(val id: Long, val albumId: Long, val title: String, val artist: String,
     val album: String = "", val favoriteKey: String? = null, val favorite: Boolean = false,
     val job: String? = null, val artwork: String = "", val recordHistory: Boolean = true, val automatic: Boolean = false, val credits: List<String> = emptyList()) {
@@ -34,6 +36,8 @@ class Incompatible : IOException()
 
 class AurralApi(client: OkHttpClient = OkHttpClient()) {
     @Volatile internal var assets: Assets? = null
+    @Volatile internal var routes: ServerRoutes? = null
+    private object Direct
     @Volatile internal var blocked = false
     internal val http = client.newBuilder()
         .addInterceptor { chain ->
@@ -42,13 +46,21 @@ class AurralApi(client: OkHttpClient = OkHttpClient()) {
         }
         .addInterceptor { chain ->
             if (blocked) throw IOException("Offline")
-            chain.proceed(chain.request())
+            val request = chain.request()
+            val target = if (request.tag(Direct::class.java) == null) routes?.route(request.url) else null
+            if (target == null || target == request.url) chain.proceed(request)
+            else chain.proceed(request.newBuilder().url(target).build())
         }
         .followRedirects(false)
         .followSslRedirects(false)
         .connectTimeout(8, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
         .build()
+
+    internal fun destination(url: HttpUrl, address: String?): OkHttpClient {
+        val actual = routes?.route(url) ?: url
+        return http.forDestination(actual,address.takeIf { actual.host == url.host })
+    }
 
     private val streamPath = Regex("api/(library/stream/[0-9]+/[0-9]+|playlists/(staging-)?stream/[^/]+)")
 
@@ -61,19 +73,23 @@ class AurralApi(client: OkHttpClient = OkHttpClient()) {
             !streamPath.matches(target.encodedPath.removePrefix(base.encodedPath))) throw IOException()
         val builder = request.newBuilder().removeHeader("Authorization")
         session.token?.let { builder.header("Authorization", "Bearer $it") }
-        return http.forDestination(session.url, session.routeIp).newCall(builder.build())
+        return destination(session.url, session.routeIp).newCall(builder.build())
     }
 
     internal suspend fun request(
         url: HttpUrl, token: String? = null, body: JSONObject? = null, routeIp: String? = null, array: Boolean = false,
-        verb: String = if (body == null) "GET" else "POST", upload: RequestBody? = null
+        verb: String = if (body == null) "GET" else "POST", upload: RequestBody? = null, direct: Boolean = false
     ): JSONObject {
         val request = Request.Builder().url(url).apply {
+            if (direct) tag(Direct::class.java,Direct)
             if (token != null) header("Authorization", "Bearer $token")
             method(verb, upload ?: body?.toString()?.toRequestBody("application/json".toMediaType()))
         }.build()
         return suspendCancellableCoroutine { continuation ->
-            val call = http.forDestination(url, routeIp).newCall(request)
+            val destination = if (direct) http.forDestination(url,routeIp) else destination(url,routeIp)
+            val client = if (verb == "POST" && url.encodedPath.endsWith("/api/play-events"))
+                destination.newBuilder().retryOnConnectionFailure(false).build() else destination
+            val call = client.newCall(request)
             continuation.invokeOnCancellation { call.cancel() }
             call.enqueue(object : Callback {
                 override fun onFailure(call: Call, e: IOException) = continuation.resumeWithException(e)
@@ -124,8 +140,8 @@ class AurralApi(client: OkHttpClient = OkHttpClient()) {
         return Session(server.url, json.getJSONObject("user").getString("username"), token, server.routeIp)
     }
 
-    suspend fun verify(session: Session) {
-        val result = request(session.url.resolve("api/auth/me")!!, session.token, routeIp = session.routeIp)
+    suspend fun verify(session: Session, direct: Boolean = false) {
+        val result = request(session.url.resolve("api/auth/me")!!, session.token, routeIp = session.routeIp, direct = direct)
         if (result.getJSONObject("user").getString("username") != session.username) throw HttpError(401)
     }
 
@@ -134,7 +150,7 @@ class AurralApi(client: OkHttpClient = OkHttpClient()) {
     }
 
     fun artworkClient(session: Session): OkHttpClient =
-        http.forDestination(session.url, session.routeIp).newBuilder().addInterceptor { chain ->
+        destination(session.url, session.routeIp).newBuilder().addInterceptor { chain ->
             val request = chain.request()
             if (!allowedArtwork(session.url, request.url)) throw IOException("Invalid artwork path")
             val builder = request.newBuilder().removeHeader("Authorization")

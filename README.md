@@ -78,6 +78,8 @@ Screenshots of the Android app in English, using a sample library. The app also 
 
 Open **More → Settings** to manage appearance, streaming quality, offline listening, the server, your account and language.
 
+- **Server** accepts local and remote base URLs for the same account. The app tries the local address first and displays the active address. Both receive the session credential. Use trusted addresses and HTTPS for remote access. Downloads, artwork and the saved queue keep their original account identity.
+- **Offline favorites and listening history** sync when the app reconnects or you reopen it online. Manual offline mode holds pending changes. The latest favorite choice wins. Plays keep their original timestamp. If delivery is uncertain, the app checks server history before retrying. Older downloads may need a matching library entry before a favorite can sync.
 - **Streaming quality → Online first** (default) prefers the server. **Local first** prefers an existing download. If playback fails and the other source is available, the app tries to resume at the same time position. Later tracks use the selected preference again.
 - **Offline listening → Offline mode** restricts playback to saved audio and blocks network requests. Turn it off to reconnect.
 - **Streaming quality** lets you set separate Wi-Fi and mobile data limits. Both default to Original. Choose 64, 96, 128, 192, 256 or 320 kbps. At 128 kbps, one hour uses roughly 58 MB of audio. The app requests Aurral’s `maxBitRate` on the next track loaded. It keeps that rate when seeking in the same stream. A metered connection with no identifiable transport uses the mobile limit.

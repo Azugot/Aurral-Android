@@ -146,8 +146,8 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
         manualOffline.value = on
         app.streaming.edit().putBoolean("offline",on).apply()
         app.api.blocked = on
-        setOffline(on)
         if (on) {
+            setOffline(true)
             app.api.http.dispatcher.cancelAll()
             enterOffline()
         } else reconnect()
@@ -166,11 +166,12 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
             probe = viewModelScope.launch {
                 delay(350)
                 val session = app.session
-                if (session != null && session.url.host !in setOf("localhost","127.0.0.1")) {
-                    val lost = try { !reachable(session) } catch (_: HttpError) { false }
+                if (session != null && !app.api.blocked && (session.url.host !in setOf("localhost","127.0.0.1") || app.api.routes?.configured == true || app.listening.pending(session))) {
+                    val lost = try { !reachable(session) } catch (_: HttpError) { true }
                     if (app.session === session) {
-                        if (lost && !disconnected.value) enterOffline()
+                        val entering = lost && !disconnected.value
                         setOffline(lost)
+                        if (entering) enterOffline()
                     }
                 }
             }
@@ -178,14 +179,12 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
     }
     private suspend fun reachable(session: Session): Boolean {
         if (app.api.blocked || !app.connected(session)) return false
-        return try {
-            kotlinx.coroutines.withTimeoutOrNull(3500) { app.api.verify(session); true } ?: false
-        } catch (e: HttpError) { throw e }
-        catch (_: IOException) { false }
+        return app.api.routes?.verify() ?: false
     }
     private fun setOffline(value: Boolean) {
         disconnected.value = value || app.api.blocked
         app.api.assets?.offline = disconnected.value
+        if (!disconnected.value) app.session?.let { app.listening.flush(it) }
     }
     private fun enterOffline() {
         history.clear()
@@ -228,6 +227,14 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
 
     init {
         net?.registerDefaultNetworkCallback(callback)
+        viewModelScope.launch {
+            while (true) {
+                delay(45000)
+                val owner = app.session ?: continue
+                if (!app.api.blocked && (disconnected.value || app.api.routes?.configured == true ||
+                    app.listening.pending(owner))) checkNetwork()
+            }
+        }
         perform(Screen()) {
             val session = app.session ?: withContext(Dispatchers.IO) { store.read() }
             if (session == null) {
@@ -302,6 +309,7 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
     private suspend fun openLibrary(session: Session) {
         withContext(Dispatchers.IO) { store.save(session) }
         app.session = session
+        setOffline(false)
         updateGroups(session)
         state.value = Screen(session = session, busy = true, kind = "overview")
         load()
@@ -484,7 +492,7 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
         if (current.kind == "offline") {
             val (entries, groups, dates) = withContext(Dispatchers.IO) {
                 val files = Offline(app.noBackupFilesDir,session,app)
-                val all = files.list()
+                val all = files.list().map { (song,size) -> app.listening.display(session,song) to size }
                 val songs = all.map { it.first }
                 Triple(all,files.cachedGroups(songs,current.includeEmpty),files.savedDates(songs))
             }
@@ -644,7 +652,7 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
         val key = track.favoriteKey ?: return
         submit(key) { session ->
             val add = !track.favorite
-            app.api.favorite(session, key, add)
+            app.listening.favorite(session,track,add)
             if (app.session !== session) return@submit null
             favoriteChanges.value += key to add
             // Requery saved views when returning to them, especially filtered favorites.

@@ -346,9 +346,10 @@ private fun SongActions(song: Track, model: LibraryModel) {
             catch (_: Exception) { /* The server may only have a playlist entry. */ }
         }
     }
-    val id = track.favoriteKey
-    val liked = changes[id] ?: track.favorite
-    IconButton({ model.favorite(track.copy(favorite=liked)) },enabled=!offline && id!=null && id !in pending) {
+    val target = if (offline) app.listening.display(session,track) else track
+    val id = target.favoriteKey
+    val liked = changes[id] ?: target.favorite
+    IconButton({ model.favorite(target.copy(favorite=liked)) },enabled=id!=null && id !in pending) {
         Icon(if (liked) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
             if (liked) tr("Remover das favoritas","Remove from favorites") else tr("Curtir","Like"))
     }

@@ -13,7 +13,6 @@ import org.json.JSONArray
 
 internal fun digest(value: String) = MessageDigest.getInstance("SHA-256").digest(value.toByteArray())
     .joinToString("") { "%02x".format(it) }
-internal val Session.ownerKey get() = digest(url.toString() + "\u0000" + username)
 internal fun Aurral.connected(session: Session): Boolean =
     session.url.host in setOf("localhost","127.0.0.1") || getSystemService(ConnectivityManager::class.java)?.activeNetwork != null
 

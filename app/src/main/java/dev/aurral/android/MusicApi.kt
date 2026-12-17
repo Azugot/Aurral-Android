@@ -154,10 +154,10 @@ suspend fun AurralApi.decide(session: Session, row: JobRow, decision: Decision) 
 
 // Subscribe only while the queue or review screen is visible. No repeated idle HTTP requests.
 fun AurralApi.activityEvents(session: Session) = callbackFlow {
-    val url = session.url.resolve("ws")!!.newBuilder().apply {
+    val url = (routes?.active?.value ?: session.url).resolve("ws")!!.newBuilder().apply {
         session.token?.let { addQueryParameter("token", it) }
     }.build()
-    val client = http.forDestination(session.url, session.routeIp).newBuilder()
+    val client = destination(session.url, session.routeIp).newBuilder()
         .pingInterval(30, TimeUnit.SECONDS).build()
     val socket = client.newWebSocket(Request.Builder().url(url).build(), object : WebSocketListener() {
         override fun onOpen(webSocket: WebSocket, response: Response) {
@@ -180,11 +180,16 @@ suspend fun AurralApi.plays(session: Session, offset: Int) =
 
 suspend fun AurralApi.record(session: Session, song: Track, duration: Long, time: Long) {
     if (!song.recordHistory || song.artist.isBlank() || song.title.isBlank()) return
+    request(session.url.resolve("api/play-events")!!, session.token, song.playEvent(duration,time), session.routeIp)
+}
+
+internal fun Track.playEvent(duration: Long, time: Long): JSONObject {
+    val song = this
     val data = JSONObject().put("trackId", song.key).put("artist", song.artist)
         .put("title", song.title).put("album", song.album).put("durationMs", duration)
         .put("playedAt", time).put("source", "android")
     if (song.albumId > 0) data.put("albumId", song.albumId)
-    request(session.url.resolve("api/play-events")!!, session.token, data, session.routeIp)
+    return data
 }
 
 suspend fun AurralApi.lyrics(session: Session, song: Track, duration: Long): List<Verse> {

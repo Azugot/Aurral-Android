@@ -540,7 +540,7 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
         else if (settingsOpen) AppSettings(session, disconnected, receive, { receive = it },
             profile = { settingsOpen = false; model.profile() }, compact = compact, rate = kbps,
             appearance = { personalize = true }, dismiss = { settingsOpen = false },
-            signOut = { settingsOpen = false; model.signOut() }) {
+            reconnect = model::reconnect, signOut = { settingsOpen = false; model.signOut() }) {
             ListItem(headlineContent={ Text(tr("Modo offline","Offline mode")) },
                 supportingContent={ Text(tr("Usar apenas conteúdo salvo","Use saved content only")) },
                 trailingContent={ Switch(forced,model::offlineMode) })

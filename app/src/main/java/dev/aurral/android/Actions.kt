@@ -95,6 +95,18 @@ internal fun TrackActions(track: Track, saved: Boolean, saving: Boolean, dismiss
             }
         } else {
             QueueActions { dismiss(); enqueue(it) }
+            if (downloaded && options != null) {
+                val app = context.applicationContext as Aurral
+                app.session?.let { owner ->
+                    val local = app.listening.display(owner,track)
+                    val changes by options.model.favoriteChanges.collectAsState()
+                    val liked = changes[local.favoriteKey] ?: local.favorite
+                    Action(0,if (liked) tr("Remover das favoritas","Remove from favorites") else tr("Curtir","Like")) {
+                        dismiss()
+                        options.model.favorite(local.copy(favorite=liked))
+                    }
+                }
+            }
             options?.radio?.let { start ->
                 Action(R.drawable.ic_radio, tr("Iniciar rádio", "Start radio")) { dismiss(); start(track) }
             }

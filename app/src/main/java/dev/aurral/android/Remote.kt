@@ -30,10 +30,10 @@ import okhttp3.*
 import org.json.JSONObject
 
 internal fun AurralApi.connectPlayer(session: Session, writer: String, ready: (WebSocket) -> Unit) = callbackFlow<JSONObject> {
-    val url = session.url.resolve("ws")!!.newBuilder().apply {
+    val url = (routes?.active?.value ?: session.url).resolve("ws")!!.newBuilder().apply {
         session.token?.let { addQueryParameter("token", it) }
     }.build()
-    val client = http.forDestination(session.url, session.routeIp).newBuilder().pingInterval(25, TimeUnit.SECONDS).build()
+    val client = destination(session.url, session.routeIp).newBuilder().pingInterval(25, TimeUnit.SECONDS).build()
     val ws = client.newWebSocket(Request.Builder().url(url).build(), object : WebSocketListener() {
         override fun onOpen(webSocket: WebSocket, response: Response) {
             webSocket.send("""{"type":"subscribe","channels":["player-connect"]}""")

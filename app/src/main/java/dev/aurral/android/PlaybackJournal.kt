@@ -150,11 +150,7 @@ internal class PlaybackJournal(private val app: Aurral, private val player: Play
         val duration = player.duration
         if (song != null && song.recordHistory && !counted && qualifies(duration, heard)) {
             counted = true
-            scope.launch {
-                try { app.api.record(session, song, duration, System.currentTimeMillis()) }
-                catch (e: CancellationException) { throw e }
-                catch (_: Exception) { /* Avoid duplicate submissions after ambiguous network failures. */ }
-            }
+            app.listening.play(session,song,duration,System.currentTimeMillis())
         }
         writes.trySend(session to if (song == null) null else SavedQueue(songs, index,
             player.currentPosition.coerceAtLeast(0), player.repeatMode, player.shuffleModeEnabled, heard, counted))

@@ -99,7 +99,7 @@ private fun StreamPicker(network: StreamNetwork, selected: Int, onSelect: (Int) 
 @Composable
 internal fun AppSettings(session: Session, disconnected: Boolean, receive: Boolean, control: (Boolean) -> Unit,
     profile: () -> Unit, compact: Boolean, rate: Int, appearance: () -> Unit, dismiss: () -> Unit,
-    signOut: () -> Unit, storage: @Composable ColumnScope.() -> Unit) {
+    signOut: () -> Unit, reconnect: () -> Unit, storage: @Composable ColumnScope.() -> Unit) {
     var page by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(Category.HOME) }
     var confirm by remember { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
@@ -198,10 +198,7 @@ internal fun AppSettings(session: Session, disconnected: Boolean, receive: Boole
                                 storage()
                             }
                             Category.SERVER -> {
-                                Text(session.url.toString().trimEnd('/'), style = MaterialTheme.typography.titleMedium)
-                                Text(if (disconnected) "Offline" else tr("Conectado", "Connected"), color = colors.primary)
-                                if (!session.url.isHttps) Text(tr("HTTP sem criptografia. Use apenas em redes privadas de confiança.",
-                                    "Unencrypted HTTP. Use only on trusted private networks."), color = colors.error)
+                                ServerAddresses(disconnected,reconnect)
                                 session.routeIp?.let { Text("DNS · $it") }
                                 HorizontalDivider()
                                 ListItem(headlineContent = { Text(tr("Controle remoto","Remote control")) },
