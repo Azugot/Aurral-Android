@@ -42,7 +42,7 @@ Screenshots of the Android app in English, using a sample library. The app also 
 4. Sign in with your server credentials or enter a one-time, 10-character pairing code from a signed-in Aurral session. Available methods depend on your server.
 5. Open **Library**, choose a track, and start listening. Tap the mini player to open Now Playing.
 
-**Updating an installation** — The automated builds use debug signing. Android requires the same signing certificate for an in-place update. If Android reports a package conflict, check the build source before uninstalling. Signing out clears Aurral’s private download index. Shared files stay in the selected download folder. Keep the app installed to migrate older private downloads.
+**Updating an installation** — Release APKs built from a tagged version use the signing key configured by the project maintainers. Android requires the same signing certificate for an in-place update. Pull request and branch builds use debug signing and cannot update a release installation. If Android reports a package conflict, check the build source before uninstalling. Signing out clears Aurral’s private download index. Shared files stay in the selected download folder. Keep the app installed to migrate older private downloads.
 
 ## Features
 
@@ -129,7 +129,16 @@ The app uses Kotlin, Jetpack Compose, Media3, OkHttp and Coil. Start with [MainA
 
 ## Releases and contributions
 
-[GitHub Actions](.github/workflows/android.yml) runs unit tests, lint and APK assembly on pull requests and pushes to main. Maintainers update the version in `app/build.gradle.kts` and push a matching `v*` tag to publish the APK and source archive. Tags containing a hyphen are published as pre-releases.
+[GitHub Actions](.github/workflows/android.yml) runs unit tests and lint on pull requests and pushes to main. These builds produce debug APK artifacts. A tagged `v*` release produces a release APK signed with the project keystore and a source archive. Tags containing a hyphen are published as pre-releases.
+
+To enable signed releases, add these four repository secrets under **Settings → Secrets and variables → Actions**:
+
+- `AURRAL_KEYSTORE_BASE64` — the release keystore file encoded as Base64.
+- `AURRAL_KEYSTORE_PASSWORD` — the keystore password.
+- `AURRAL_KEY_ALIAS` — the key alias.
+- `AURRAL_KEY_PASSWORD` — the key password.
+
+Keep the keystore and passwords private and make a secure backup. The same keystore must be used for future updates. If these secrets are missing, the tag publishes source only and the debug APK stays in the workflow artifacts; debug builds cannot update a release-signed install. To encode the keystore locally, use `base64 -w 0 aurral-release.jks` on Linux or `base64 < aurral-release.jks | tr -d '\n'` on macOS, then paste the output directly into the secret without committing it.
 
 When reporting an issue, include the app, Android and Aurral versions, steps to reproduce, and whether you were listening locally, remotely or offline. Remove tokens, pairing codes and private server addresses from logs and screenshots.
 

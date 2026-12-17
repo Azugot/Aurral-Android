@@ -4,6 +4,11 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+val releaseKeystorePath = providers.environmentVariable("AURRAL_KEYSTORE_PATH").orNull
+val releaseStorePassword = providers.environmentVariable("AURRAL_KEYSTORE_PASSWORD").orNull
+val releaseKeyAlias = providers.environmentVariable("AURRAL_KEY_ALIAS").orNull
+val releaseKeyPassword = providers.environmentVariable("AURRAL_KEY_PASSWORD").orNull
+
 android {
     namespace = "dev.aurral.android"
     compileSdk = 35
@@ -11,8 +16,19 @@ android {
         applicationId = "dev.aurral.android"
         minSdk = 26
         targetSdk = 35
-        versionCode = 22
-        versionName = "0.16.2-dev"
+        versionCode = 23
+        versionName = "0.16.3-dev"
+    }
+    signingConfigs {
+        create("release") {
+            if (releaseKeystorePath != null) storeFile = file(releaseKeystorePath)
+            storePassword = releaseStorePassword
+            keyAlias = releaseKeyAlias
+            keyPassword = releaseKeyPassword
+        }
+    }
+    buildTypes {
+        getByName("release") { signingConfig = signingConfigs.getByName("release") }
     }
     buildFeatures { compose = true }
     testOptions {

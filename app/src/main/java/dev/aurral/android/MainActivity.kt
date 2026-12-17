@@ -79,7 +79,7 @@ class MainActivity : ComponentActivity() {
             var dark by remember { mutableStateOf(prefs.getBoolean("dark",true)) }
             SideEffect {
                 val secure = android.view.WindowManager.LayoutParams.FLAG_SECURE
-                if (screen.session == null) window.addFlags(secure) else window.clearFlags(secure)
+                window.clearFlags(secure)
                 val bars = androidx.core.view.WindowCompat.getInsetsController(window,window.decorView)
                 bars.isAppearanceLightStatusBars = !dark
                 bars.isAppearanceLightNavigationBars = !dark
