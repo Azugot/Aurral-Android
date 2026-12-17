@@ -29,10 +29,12 @@ internal fun Deck(song: Track, playing: Boolean, position: Long, duration: Long,
     shuffle: Boolean, repeat: Int, enabled: Boolean, device: String?, auto: Boolean, autoChange: (Boolean)->Unit,
     close: ()->Unit, devices: ()->Unit, seek: (Long)->Unit, action: (String)->Unit, radio: ()->Unit,
     status: String = "", buffering: Boolean = false, volume: @Composable ()->Unit = {}, queue: @Composable (Modifier)->Unit) {
+    val jumpy = device == null && (LocalContext.current.applicationContext as Aurral).jumpy.active
     val model = LocalTrackOptions.current?.model
     val artists = remember(song.artist, song.credits) { song.artistNames() }
     var picking by remember(song) { mutableStateOf(false) }
     val prefs = LocalContext.current.getSharedPreferences("appearance",0)
+    var ambient by remember { mutableStateOf(false) }
     var full by rememberSaveable { mutableStateOf(false) }
     var minimal by remember { mutableStateOf(prefs.getBoolean("minimal",false)) }
     var mode by remember { mutableIntStateOf(prefs.getInt("visualizer",0)) }
@@ -51,6 +53,7 @@ internal fun Deck(song: Track, playing: Boolean, position: Long, duration: Long,
     val accent = MaterialTheme.colorScheme.primary
     fun back() {
         when {
+            ambient -> ambient = false
             options -> options = false
             full -> { full = false; showQueue = false }
             showQueue -> showQueue = false
@@ -63,6 +66,10 @@ internal fun Deck(song: Track, playing: Boolean, position: Long, duration: Long,
         exit { close(); model?.openCredit(song, artist) }
     }
     Dialog(::back, DialogProperties(usePlatformDefaultWidth=false,decorFitsSystemWindows=false)) {
+        if (ambient) {
+            AmbientClock(song) { ambient = false }
+            return@Dialog
+        }
         if (picking) Actions({ picking = false }) {
             Text(tr("Escolha o artista", "Choose an artist"), Modifier.padding(20.dp), style = MaterialTheme.typography.titleLarge)
             artists.forEach { name ->
@@ -140,18 +147,19 @@ internal fun Deck(song: Track, playing: Boolean, position: Long, duration: Long,
                         Column(Modifier.fillMaxWidth()) {
                             Row(verticalAlignment=Alignment.CenterVertically) {
                             DownloadMark(song)
-                            Text(song.title, Modifier.clickable(enabled = model != null, onClickLabel = tr("Abrir lançamento","Open release")) { navigate() },
-                                fontSize = if (immersive) 18.sp else 22.sp,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis)
+                            Text(song.title, Modifier.weight(1f).clickable(enabled = model != null, onClickLabel = tr("Abrir lançamento","Open release")) { navigate() },
+                                fontSize = if (immersive) 17.sp else 20.sp,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis)
                             }
+                            Spacer(Modifier.height(5.dp))
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 val tint = LocalContentColor.current.copy(.76f)
                                 if (artists.isNotEmpty()) Text(song.artist.ifBlank { artists.joinToString() },
                                     Modifier.weight(1f,fill=false).clickable(enabled = model != null, onClickLabel = tr("Abrir artista","Open artist")) {
                                         if (artists.size == 1) navigate(artists.first()) else picking = true
-                                    }, maxLines=1,overflow=TextOverflow.Ellipsis,color=tint)
+                                    }, maxLines=1,overflow=TextOverflow.Ellipsis,color=tint,fontSize=15.sp)
                                 if (artists.isNotEmpty() && song.album.isNotBlank()) Text(" · ",color=tint)
                                 if (song.album.isNotBlank()) Text(song.album,Modifier.weight(1f,fill=false).clickable(enabled = model != null) { navigate() },
-                                    maxLines=1,overflow=TextOverflow.Ellipsis,color=tint)
+                                    maxLines=1,overflow=TextOverflow.Ellipsis,color=tint,fontSize=15.sp)
                             }
                             if (device != null) Text(tr("Controlando ", "Controlling ")+device,Modifier.clickable(onClick=devices),
                                 color=if (colors.surface.luminance()<.45f) Color(0xFFB6EC94) else Color(0xFF205D22),
@@ -168,7 +176,8 @@ internal fun Deck(song: Track, playing: Boolean, position: Long, duration: Long,
                                 PlayingArt(song.cover,Modifier.size(46.dp).clickable { minimal=false; prefs.edit().putBoolean("minimal",false).apply() })
                                 Box(Modifier.weight(1f).padding(start=8.dp)) { title() }
                             } else IconButton({action("toggle_shuffle")},enabled=enabled) {
-                                Icon(painterResource(R.drawable.ic_shuffle),tr("Aleatório", "Shuffle"),tint=if(shuffle) accent else LocalContentColor.current.copy(.74f))
+                                if (jumpy) Text("Jumpy",fontSize=12.sp,fontWeight=FontWeight.Bold,color=accent,maxLines=1)
+                                else Icon(painterResource(R.drawable.ic_shuffle),tr("Aleatório", "Shuffle"),tint=if(shuffle) accent else LocalContentColor.current.copy(.74f))
                             }
                             IconButton({action("previous")},enabled=enabled) { Icon(painterResource(R.drawable.ic_previous),tr("Anterior", "Previous"),Modifier.size(29.dp)) }
                             FilledIconButton({action("toggle_play_pause")},Modifier.size(if(compact) 48.dp else 62.dp),enabled=enabled,
@@ -184,7 +193,7 @@ internal fun Deck(song: Track, playing: Boolean, position: Long, duration: Long,
                     val progress = @Composable {
                         var drag by remember(song.key) { mutableStateOf<Float?>(null) }
                         val ratio = (position.toFloat()/duration.coerceAtLeast(1L)).coerceIn(0f,1f)
-                        Slider(drag ?: ratio,{drag=it},Modifier.semantics { contentDescription=tr("Posição da música", "Track position") },
+                        PlaybackSlider(drag ?: ratio,{drag=it},Modifier.semantics { contentDescription=tr("Posição da música", "Track position") },
                             enabled=seekable && duration>0 && enabled,onValueChangeFinished={drag?.let { seek((it*duration).toLong()) }; drag=null})
                         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
                             SmallText(timeLabel(drag?.let { (it*duration).toLong() } ?: position))
@@ -244,11 +253,11 @@ internal fun Deck(song: Track, playing: Boolean, position: Long, duration: Long,
                                 volume()
                                 Row(Modifier.fillMaxWidth().playerSwipe(up={showQueue=true},down=::back),horizontalArrangement=Arrangement.SpaceEvenly,verticalAlignment=Alignment.CenterVertically) {
                                     TextButton({ radio(); showQueue=true },enabled=enabled) {
-                                        Icon(painterResource(R.drawable.ic_radio),null); Text(tr(" Rádio", " Radio"))
+                                        Icon(painterResource(R.drawable.ic_radio),null); Text(tr(" Rádio", " Radio"),maxLines=1,overflow=TextOverflow.Ellipsis)
                                     }
                                     IconButton({ lyricsOnly=true }) { Icon(painterResource(R.drawable.ic_notes),tr("Letra em tela cheia","Full-screen lyrics")) }
                                     IconButton(devices) { Icon(painterResource(R.drawable.ic_devices),tr("Dispositivos", "Devices"),tint=accent) }
-                                    TextButton({showQueue=true}) { Text(tr("Fila", "Queue")) }
+                                    TextButton({showQueue=true}) { Text(tr("Fila", "Queue"),maxLines=1,overflow=TextOverflow.Ellipsis) }
                                 }
                             }
                         } else {
@@ -268,6 +277,9 @@ internal fun Deck(song: Track, playing: Boolean, position: Long, duration: Long,
                         Spacer(Modifier.fillMaxSize().background(Color.Black.copy(.56f)).clickable { options=false })
                         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color(0xFF201B22),RoundedCornerShape(topStart=18.dp,topEnd=18.dp))
                             .navigationBarsPadding().verticalScroll(rememberScrollState()).padding(10.dp)) {
+                            TextButton({ options=false; ambient=true },Modifier.fillMaxWidth()) {
+                                Text(tr("Tela sempre ativa","Always-on display"))
+                            }
                             listOf("Minimal","Tabbed","Chill","Beat",tr("Sem visualizador", "No visualizer")).forEachIndexed { i,label ->
                                 if(i==2) HorizontalDivider(Modifier.padding(vertical=8.dp))
                                 val checked = if(i<2) minimal == (i==0) else mode==i-2

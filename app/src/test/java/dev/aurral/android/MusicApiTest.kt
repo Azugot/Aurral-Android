@@ -238,6 +238,33 @@ class MusicApiTest {
             assertEquals(listOf(song),files.collections(files.list().map { it.first }).single().second)
         } finally { root.deleteRecursively() }
     }
+    @Test fun playlistReusesFortyOfFiftySevenLocalTracks() = runBlocking {
+        val root = java.nio.file.Files.createTempDirectory("reuse").toFile()
+        try {
+            val files = Offline(root,session)
+            val tracks = (1L..57L).map { song.copy(id=it,title="Song $it") }
+            for (track in tracks.take(40)) {
+                server.enqueue(MockResponse().setHeader("Content-Type","audio/mpeg").setBody("music"))
+                files.download(api,session,track)
+                files.keepSingle(track)
+            }
+            val jobs = tracks.map { it.copy(job="entry-${it.id}") }
+            val missing = files.planGroup("list:test","Road trip",jobs)
+            assertEquals(jobs.drop(40),missing)
+            for (track in missing) {
+                server.enqueue(MockResponse().setHeader("Content-Type","audio/mpeg").setBody("music"))
+                files.download(api,session,track)
+            }
+            assertEquals(57,server.requestCount)
+            assertTrue(files.planGroup("list:test","Road trip",jobs).isEmpty())
+            val all = files.list().map { it.first }
+            assertEquals(57,files.localGroups(all).single().tracks.size)
+            assertEquals(57,files.cachedGroups(all,false).single { it.title=="Noite" }.tracks.size)
+            files.removeGroup(digest("list:test"))
+            assertEquals(40,files.list().size)
+        } finally { root.deleteRecursively() }
+    }
+
     @Test fun removingCollectionKeepsOtherGroupsAndSingles() = runBlocking {
         val root = java.nio.file.Files.createTempDirectory("toggle").toFile()
         try {

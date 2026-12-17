@@ -44,11 +44,12 @@ internal fun LanguagePicker() {
     }
 }
 
-private enum class Category { HOME, STREAM, OFFLINE, SERVER, ACCOUNT, ABOUT }
+private enum class Category { HOME, PLAYBACK, STREAM, OFFLINE, SERVER, ACCOUNT, ABOUT }
 
 @Composable
 private fun categoryTitle(page: Category) = when (page) {
     Category.HOME -> tr("Configurações", "Settings")
+    Category.PLAYBACK -> tr("Reprodução","Playback")
     Category.STREAM -> tr("Qualidade do streaming", "Streaming quality")
     Category.OFFLINE -> tr("Ouvir offline", "Offline listening")
     Category.SERVER -> tr("Servidor", "Server")
@@ -127,6 +128,8 @@ internal fun AppSettings(session: Session, disconnected: Boolean, receive: Boole
                                     Column {
                                         CategoryRow(R.drawable.ic_tune, tr("Personalização", "Appearance"),
                                             tr("Tema, cores e player", "Theme, colors and player"), appearance)
+                                        CategoryRow(R.drawable.ic_shuffle, categoryTitle(Category.PLAYBACK),
+                                            "Jumpy Shuffle") { page = Category.PLAYBACK }
                                         CategoryRow(R.drawable.ic_volume, categoryTitle(Category.STREAM),
                                             "Wi-Fi · ${qualityText(wifi)}   /   ${tr("Móvel","Mobile")} · ${qualityText(mobile)}") { page = Category.STREAM }
                                         CategoryRow(R.drawable.ic_download, categoryTitle(Category.OFFLINE),
@@ -142,6 +145,14 @@ internal fun AppSettings(session: Session, disconnected: Boolean, receive: Boole
                                 }
                                 ListItem(headlineContent = { Text(tr("Idioma","Language")) }, trailingContent = { LanguagePicker() })
 
+                            }
+                            Category.PLAYBACK -> {
+                                val jumpy = (context.applicationContext as Aurral).jumpy
+                                ListItem(headlineContent = { Text(tr("Permitir Jumpy Shuffle","Allow Jumpy Shuffle")) },
+                                    trailingContent = { Switch(jumpy.allowed,jumpy::allow) })
+                                Text(tr("Ligue a repetição e toque cinco vezes no botão aleatório do player. Cada avanço sorteia uma faixa da fila inteira, inclusive a atual. Para sair, desligue a repetição ou toque em Jumpy.",
+                                    "Turn on repeat and tap Shuffle five times in the player. Each advance picks from the entire queue, including the current track. Turn off repeat or tap Jumpy to exit."),
+                                    Modifier.padding(horizontal=16.dp))
                             }
                             Category.STREAM -> {
                                 Text(tr("Escolha o limite de áudio para cada rede.", "Choose the audio limit for each network."))

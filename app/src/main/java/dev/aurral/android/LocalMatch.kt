@@ -32,7 +32,7 @@ internal fun Recording.match(catalog:List<Candidate>):Track? {
         if(!artistMatch && !(timed && (albumMatch || exactSize))) return@mapNotNull null
         val score=(if(exactSize) 6 else 0)+(if(albumMatch) 4 else 0)+(if(timed && difference<=1000) 1 else 0)
         song to score
-    }.sortedByDescending { it.second }.distinctBy { it.first.id }
+    }.sortedByDescending { it.second }.distinctBy { it.first.id to it.first.albumId }
     val best=scored.firstOrNull() ?: return null
     return best.first.takeUnless { scored.getOrNull(1)?.second==best.second }
 }
@@ -100,7 +100,8 @@ internal suspend fun scanFolder(app:Aurral,session:Session,tree:Uri?, progress:(
     recordings.forEachIndexed { i,(file,tags) ->
         ensureActive()
         progress(tr("Identificando","Matching")+" · ${i+1}/${recordings.size}")
-        val song=tags.match(index[musicKey(tags.title)].orEmpty()) ?: return@forEachIndexed
+        val match=tags.match(index[musicKey(tags.title)].orEmpty()) ?: return@forEachIndexed
+        val song = match.copy(album = match.album.ifBlank { tags.album })
         if(app.session===session && files.link(song,file)) count++
     }
     tr("$count vinculadas · ${audio.size-count} ignoradas","$count linked · ${audio.size-count} skipped")

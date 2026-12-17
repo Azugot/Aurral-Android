@@ -11,8 +11,8 @@ android {
         applicationId = "dev.aurral.android"
         minSdk = 26
         targetSdk = 35
-        versionCode = 19
-        versionName = "0.15.1-dev"
+        versionCode = 20
+        versionName = "0.16.0-dev"
     }
     buildFeatures { compose = true }
     testOptions {

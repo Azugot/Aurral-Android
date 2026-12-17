@@ -79,15 +79,15 @@ internal fun Appearance(changeTheme: () -> Unit, select: (PlayerStyle) -> Unit, 
                 Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(tr("Tema do aplicativo", "App theme"),style = MaterialTheme.typography.titleMedium)
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         listOf(tr("Claro", "Light"),tr("Escuro", "Dark"),"OLED").forEachIndexed { i,name ->
                             val checked = when { light -> i==0; tints.oled -> i==2; else -> i==1 }
                             FilterChip(checked,{
                                 if (light != (i == 0)) changeTheme()
                                 tints.oled = i==2
                                 tints.save()
-                            },{ Text(name,fontSize=13.sp) },
-                                Modifier.weight(1f).height(46.dp),leadingIcon = {
+                            },{ Text(name,fontSize=13.sp,maxLines=1) },
+                                Modifier.heightIn(min=46.dp),leadingIcon = {
                                     if (checked) Icon(Icons.Default.Check,null)
                                     else Box(Modifier.size(16.dp).background(if (i==0) Color.White else Color.Black, RoundedCornerShape(5.dp)))
                                 })

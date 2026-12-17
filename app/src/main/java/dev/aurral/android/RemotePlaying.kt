@@ -61,7 +61,7 @@ internal fun RemotePlaying(data: JSONObject, name: String, anchor: Long, enabled
                 IconButton({command("toggle_mute")},enabled=enabled) {
                     Icon(painterResource(R.drawable.ic_volume),if(muted) tr("Ativar som", "Unmute") else tr("Silenciar", "Mute"),tint=if(muted) Color.Gray else LocalContentColor.current)
                 }
-                Slider(volume ?: data.optDouble("volume",0.0).toFloat(),{volume=it},enabled=enabled,
+                PlaybackSlider(volume ?: data.optDouble("volume",0.0).toFloat(),{volume=it},enabled=enabled,
                     onValueChangeFinished={ volume?.let { command("set_volume",it.toDouble()) }; volume=null })
             }
         }) { modifier -> RemoteQueue(data,enabled,modifier,send) }

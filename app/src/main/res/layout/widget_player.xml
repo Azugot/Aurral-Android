@@ -1,0 +1,13 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_root" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:gravity="center_vertical" android:padding="8dp" android:background="@drawable/widget_panel">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="48dp" android:gravity="center_vertical">
+        <ImageView android:id="@+id/widget_art" android:layout_width="44dp" android:layout_height="44dp" android:src="@drawable/aurral" android:scaleType="centerCrop"/>
+        <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:paddingHorizontal="8dp" android:orientation="vertical">
+            <TextView android:id="@+id/widget_title" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Aurral" android:textStyle="bold" android:textColor="#FFFFFF" android:textSize="15sp" android:maxLines="1" android:ellipsize="end"/>
+            <TextView android:id="@+id/widget_artist" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="#D7D5EA" android:textSize="13sp" android:maxLines="1" android:ellipsize="end"/>
+        </LinearLayout>
+        <ImageView android:id="@+id/widget_toggle" android:layout_width="44dp" android:layout_height="44dp" android:padding="6dp" android:src="@android:drawable/ic_media_play"/>
+        <ImageView android:id="@+id/widget_next" android:layout_width="40dp" android:layout_height="44dp" android:padding="8dp" android:src="@drawable/ic_next"/>
+    </LinearLayout>
+</LinearLayout>

@@ -34,6 +34,7 @@ fun Track.media(base: HttpUrl): MediaItem = MediaItem.Builder()
 
 @OptIn(UnstableApi::class)
 class PlaybackService : MediaSessionService() {
+    private var artwork: SessionArt? = null
     private var journal: PlaybackJournal? = null
     private var mediaSession: MediaSession? = null
 
@@ -42,8 +43,9 @@ class PlaybackService : MediaSessionService() {
         val app = application as Aurral
         val player = app.audioPlayer()
         app.radio = RadioEngine(app,player)
+        artwork = SessionArt(app, player).also { player.addListener(it) }
         journal = PlaybackJournal(app, player)
-        mediaSession = MediaSession.Builder(this, player).build()
+        mediaSession = MediaSession.Builder(this, app.jumpy.attach(player)).build()
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? =
@@ -51,7 +53,9 @@ class PlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         (application as Aurral).apply { radio?.close(); radio = null }
+        (application as Aurral).jumpy.detach()
         journal?.close()
+        artwork?.close()
         mediaSession?.run { player.release(); release() }
         mediaSession = null
         super.onDestroy()
@@ -105,5 +109,18 @@ fun Aurral.audioPlayer(): ExoPlayer {
         .setMediaSourceFactory(DefaultMediaSourceFactory(audioSources()))
         .setAudioAttributes(AudioAttributes.DEFAULT, true)
         .setHandleAudioBecomingNoisy(true)
-        .build()
+        .build().apply {
+            addListener(object : androidx.media3.common.Player.Listener {
+                override fun onShuffleModeEnabledChanged(enabled: Boolean) {
+                    if (enabled && mediaItemCount > 1) {
+                        val current = currentMediaItemIndex
+                        val order = (0 until mediaItemCount).filter { it != current }.shuffled().toMutableList()
+                        if (current in 0 until mediaItemCount) order.add(0,current)
+                        setShuffleOrder(androidx.media3.exoplayer.source.ShuffleOrder.DefaultShuffleOrder(
+                            order.toIntArray(), kotlin.random.Random.nextLong()
+                        ))
+                    }
+                }
+            })
+        }
 }

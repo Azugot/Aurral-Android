@@ -198,6 +198,13 @@ internal class Offline(root: File, private val session: Session, context: androi
         if (!target.delete()) throw IOException()
         return unused
     }
+    fun planGroup(id: String, title: String, songs: List<Track>, releaseType: String = ""): List<Track> {
+        val copies = LocalCopies(list().map { it.first })
+        val resolved = copies.plan(songs)
+        saveGroup(id,title,resolved,releaseType)
+        return resolved.distinctBy { it.key }.filter { copies.find(it) == null }
+    }
+
     fun saveGroup(id: String, title: String, songs: List<Track>, releaseType: String = "") {
         groups.mkdirs()
         // Protect individual files created by clients predating the single marker.
@@ -262,6 +269,23 @@ internal class Offline(root: File, private val session: Session, context: androi
             if ((local.isNotEmpty() || includeEmpty) && (previous==null || local.size>=previous.tracks.size))
                 saved[key]=SavedGroup(key,data.text("title"),local,releaseKind(data.text("type"),rows.size,false),
                     previous?.added ?: file.lastModified(),entries)
+        }
+        val albums = songs.filter { it.albumId > 0 && it.album.isNotBlank() }.groupBy { it.albumId }
+        for ((albumId, tracks) in albums) {
+            val key = digest("album:$albumId")
+            val existing = saved[key]
+            if (existing == null && tracks.none { File(entry(it),"linked").exists() } && tracks.size < 2) continue
+            val members = tracks.distinctBy { if (it.id > 0) it.id.toString() else it.key }
+            val dates = savedDates(members)
+            if (existing == null) {
+                saved[key] = SavedGroup(key,members.first().album,members,tr("Álbum","Album"),dates.values.max())
+            } else {
+                val extras = members.filter { song -> existing.tracks.none { it.key == song.key || song.id > 0 && it.id == song.id } }
+                if (extras.isNotEmpty()) saved[key] = existing.copy(tracks=existing.tracks+extras,
+                    entries=if (existing.entries.isEmpty()) emptyList() else existing.entries + extras.map {
+                        PlaylistEntry(it.key,it.title,it.artist,true,it.album)
+                    })
+            }
         }
         return saved.values.sortedBy { it.title }
     }

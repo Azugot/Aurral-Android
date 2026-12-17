@@ -208,6 +208,7 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
             if (session == null) state.value = Screen()
             else {
                 app.session = session
+                WidgetState.render(app)
                 try { Offline(app.noBackupFilesDir,session,app).migrate { i,total ->
                     progress.value=tr("Movendo músicas","Moving music")+" · $i/$total"
                 } }
@@ -240,6 +241,7 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
                 if (error is HttpError && error.status == 401 && app.session != null) {
                     clearNavigation()
                     synchronized(app) { app.session = null }
+                    WidgetState.update(app,null)
                     withContext(Dispatchers.IO) { store.clear() }
                     state.value = Screen(error = tr("Sessão expirada. Conecte-se de novo.", "Session expired. Sign in again."))
                 } else state.value = state.value.copy(busy = false, error = message(error))
@@ -297,6 +299,8 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(Dispatchers.IO) { Offline(app.noBackupFilesDir,previous,app).clear(); assets?.clear() }
         clearNavigation()
         synchronized(app) { app.session = null }
+        app.jumpy.reset()
+        WidgetState.update(app,null)
         perform(Screen()) {
             withContext(Dispatchers.IO) { store.clear() }
             state.value = Screen()
@@ -469,8 +473,12 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
                 current.copy(busy = false, lists = lists)
             } else {
                 val result = app.api.contents(session, current.mix)
-                result.playable.filter { it.id > 0 }.forEach {
-                    app.playlistAliases[it.stream(session.url).toString()] = it.id.toString()
+                val copies = withContext(Dispatchers.IO) {
+                    LocalCopies(Offline(app.noBackupFilesDir, session, app).list().map { it.first })
+                }
+                result.playable.forEach {
+                    val alias = copies.find(it)?.key ?: it.id.takeIf { id -> id > 0 }?.toString()
+                    if (alias != null) app.playlistAliases[it.stream(session.url).toString()] = alias
                 }
                 listArt[current.mix.id] = result.playable.distinctBy { it.cover }.take(4)
                 val starred = if (result.playable.any { it.favoriteKey != null }) secondary {
@@ -632,12 +640,18 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
             try {
                 val files = Offline(app.noBackupFilesDir,session,app)
                 if (remove) withContext(Dispatchers.IO) {
-                    files.remove(track)
-                    app.api.assets?.unpin(track,files.list().map { it.first })
+                    val copy = LocalCopies(files.list().map { it.first }).find(track) ?: return@withContext
+                    files.remove(copy)
+                    app.api.assets?.unpin(copy,files.list().map { it.first })
                 }
                 else {
                     slots.acquire()
-                    try { files.download(app.api, session, track,kbps); withContext(Dispatchers.IO) { files.keepSingle(track) }; app.api.assets?.pin(track) } finally { slots.release() }
+                    try {
+                        val copy = withContext(Dispatchers.IO) { LocalCopies(files.list().map { it.first }).find(track) }
+                        if (copy == null) files.download(app.api, session, track,kbps)
+                        withContext(Dispatchers.IO) { files.keepSingle(copy ?: track) }
+                        app.api.assets?.pin(copy ?: track)
+                    } finally { slots.release() }
                 }
                 if (app.session === session) {
                     withContext(kotlinx.coroutines.NonCancellable) { updateGroups(session) }
@@ -688,7 +702,7 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
                 val files=Offline(app.noBackupFilesDir,session,app)
                 val song=withContext(Dispatchers.IO) {
                     val songs=files.list().map { it.first }
-                    songs.find { it.key==track.key } ?: songs.first { track.id>0 && it.id==track.id }
+                    requireNotNull(LocalCopies(songs).find(track))
                 }
                 if(local) {
                     var reason=Skip.CODEC
@@ -857,8 +871,9 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
                     next = if (more.hasMore && more.number >= next) more.number + 1 else null
                 }
                 snapshot(page.copy(tracks=songs,entries=entries))
-                val unique = songs.distinctBy { it.key }
-                withContext(Dispatchers.IO) { files.saveGroup(id,title,songs,page.parent?.releaseType.orEmpty()) }
+                val unique = withContext(Dispatchers.IO) {
+                    files.planGroup(id,title,songs,page.parent?.releaseType.orEmpty())
+                }
                 var failed = page.unavailable
                 unique.forEachIndexed { i, song ->
                     progress.value = tr("$title · ${i+1} de ${unique.size}", "$title · ${i+1} of ${unique.size}")

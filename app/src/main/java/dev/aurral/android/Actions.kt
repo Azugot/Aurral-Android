@@ -76,7 +76,7 @@ internal fun TrackActions(track: Track, saved: Boolean, saving: Boolean, dismiss
             var rate by remember { mutableIntStateOf(initial) }
             val disconnected by options.model.disconnected.collectAsState()
             Text(track.title,Modifier.padding(20.dp),style=headingStyle(21))
-            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly) {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal=12.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                 downloadRates.forEach { n -> FilterChip(rate==n,{rate=n},{Text("$n kbps")}) }
             }
             Action(R.drawable.ic_tune,tr("Compactar arquivo local","Compress local file")) { dismiss();options.model.changeQuality(track,rate,true) }

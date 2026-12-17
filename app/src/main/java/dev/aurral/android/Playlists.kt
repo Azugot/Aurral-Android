@@ -75,8 +75,9 @@ internal fun ListSummary(screen: Screen, enabled: Boolean, online: Boolean, play
             IconButton(menu) { Icon(Icons.Default.MoreVert, tr("Opções da playlist","Playlist options"), Modifier.size(20.dp)) }
         }
         if (count == 0) Text(tr("Nenhuma faixa disponível para tocar.", "No playable tracks."), style = MaterialTheme.typography.bodySmall)
-        Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) { if (count > 0) download() }
+        if (count > 0) download()
+        Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Spacer(Modifier.weight(1f))
             IconButton(search, enabled = count > 0) {
                 Icon(painterResource(R.drawable.ic_glass), tr("Pesquisar na playlist","Search playlist"), Modifier.size(19.dp))
             }

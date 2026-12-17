@@ -39,15 +39,14 @@ internal fun LibraryBrowser(screen:Screen,model:LibraryModel,saved: Map<String,B
     val count=tracks.size+cards.size+lists.size
     Column {
         Row(Modifier.fillMaxWidth().padding(horizontal=8.dp),verticalAlignment=Alignment.CenterVertically) {
-            Box {
-                TextButton({choosing=true}) { Text("↕  "+options[sort],fontWeight=FontWeight.Bold) }
+            Box(Modifier.weight(1f)) {
+                TextButton({choosing=true}) { Text("↕  "+options[sort],fontWeight=FontWeight.Bold,maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis) }
                 DropdownMenu(choosing,{choosing=false}) {
                     options.forEachIndexed { i,label -> DropdownMenuItem({Text(label)},{
                         sort=i; choosing=false; prefs.edit().putInt("sort",i).apply()
                     }) }
                 }
             }
-            Spacer(Modifier.weight(1f))
             IconButton({model.refresh()},enabled=!screen.busy) { Icon(Icons.Default.Refresh,tr("Atualizar", "Refresh")) }
             IconButton({grid=!grid; prefs.edit().putBoolean("shelves",grid).apply()}) {
                 if(grid) Icon(Icons.AutoMirrored.Filled.List,tr("Exibir lista", "List view"))

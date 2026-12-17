@@ -297,7 +297,7 @@ internal fun PlaylistEditor(session: Session, list: MusicList?, rows: List<Playl
                 } else if (list.synced) {
                     Text(tr("Playlist sincronizada. Pare a sincronização nos ajustes para editar.", "Synced playlist. Stop syncing in settings to edit tracks."))
                 } else if (tab == 1) {
-                    if(query.isBlank()) Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                    if(query.isBlank()) Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                         FilterChip(!recent,{ recent=false },{ Text(tr("Sugestões","Recommended")) })
                         FilterChip(recent,{ recent=true },{ Text(tr("Recentes","Recently played")) })
                     }

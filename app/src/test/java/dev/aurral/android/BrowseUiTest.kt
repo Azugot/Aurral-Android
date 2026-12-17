@@ -532,6 +532,61 @@ class BrowseUiTest {
         ui.runOnIdle { assertEquals("Remota",player.currentMediaItem!!.song().title) }
         ui.runOnIdle { assertEquals(true,player.playWhenReady) }
     }
+    @Test fun jumpyRequiresPermissionAndRepeatAndCanDrawTheSameSong() {
+        val app = RuntimeEnvironment.getApplication() as Aurral
+        ui.runOnIdle {
+            val jumpy = JumpyShuffle(app) { 1 }
+            val controller = jumpy.attach(player)
+            try {
+                player.setMediaItems((1L..3L).map { Track(it,2,"Song $it","Lua").media(app.session!!.url) })
+                player.repeatMode = androidx.media3.common.Player.REPEAT_MODE_ALL
+                jumpy.allow(false)
+                repeat(5) { jumpy.tap(controller) }
+                assertEquals(false,jumpy.active)
+                jumpy.allow(true)
+                assertEquals(false,jumpy.active)
+                player.repeatMode = androidx.media3.common.Player.REPEAT_MODE_OFF
+                repeat(5) { jumpy.tap(controller) }
+                assertEquals(false,jumpy.active)
+                player.repeatMode = androidx.media3.common.Player.REPEAT_MODE_ALL
+                repeat(4) { jumpy.tap(controller) }
+                assertEquals(false,jumpy.active)
+                jumpy.tap(controller)
+                assertEquals(true,jumpy.active)
+                controller.seekToNextMediaItem()
+                assertEquals(1,player.currentMediaItemIndex)
+                player.seekTo(5000)
+                jumpy.onPlayWhenReadyChanged(false,androidx.media3.common.Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM)
+                assertEquals(1,player.currentMediaItemIndex)
+                assertEquals(0L,player.currentPosition)
+                player.repeatMode = androidx.media3.common.Player.REPEAT_MODE_OFF
+                assertEquals(false,jumpy.active)
+                player.repeatMode = androidx.media3.common.Player.REPEAT_MODE_ALL
+                repeat(5) { jumpy.tap(controller) }
+                assertEquals(true,jumpy.active)
+                jumpy.allow(false)
+                assertEquals(false,jumpy.active)
+            } finally { jumpy.detach() }
+        }
+    }
+
+    @Test fun eachShuffleActivationBuildsANewOrder() {
+        val app = RuntimeEnvironment.getApplication() as Aurral
+        ui.runOnIdle {
+            val audio = app.audioPlayer()
+            try {
+                audio.setMediaItems((1L..20L).map { Track(it,2,"Song $it","Lua").media(app.session!!.url) },5,0)
+                val orders = List(4) {
+                    audio.shuffleModeEnabled = false
+                    audio.shuffleModeEnabled = true
+                    audio.playbackIndices()
+                }
+                assertEquals(true,orders.distinct().size > 1)
+                assertEquals(true,orders.all { it.first() == 5 && it.sorted() == (0..19).toList() })
+            } finally { audio.release() }
+        }
+    }
+
     @Test fun shuffledQueueExportPreservesUpcomingOrderAndCurrentSong() {
         val session = (RuntimeEnvironment.getApplication() as Aurral).session!!
         ui.runOnIdle {
@@ -670,6 +725,9 @@ class BrowseUiTest {
         assertEquals(2,prefs.getInt("visualizer",0))
         ui.onNodeWithText("Tabbed").performClick()
         ui.onNodeWithText("Chill").performClick()
+        ui.onNodeWithText("Tela sempre ativa").performClick()
+        ui.onNode(hasText("Faixa teste") and hasAnyAncestor(isDialog())).performClick()
+        waitText("Autoplay")
     }
 
     @Test fun persistsOledAndAccent() {

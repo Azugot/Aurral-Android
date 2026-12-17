@@ -152,7 +152,7 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
     val downloadButton: @Composable () -> Unit = {
         val id = digest(screen.mix?.let { "list:" + it.id } ?: "album:" + screen.parent?.id)
         val ready = saved[id] == true
-        Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),verticalAlignment = Alignment.CenterVertically) {
             FilterChip(ready, { if (ready) model.deleteGroup(id) else model.downloadAll() },
                 shape = RoundedCornerShape(22.dp), border = null, label = { Text(if (ready) tr("Baixado · remover", "Downloaded · remove") else if (id in saved) tr("Completar download", "Finish download")
                     else if (screen.mix == null) tr("Baixar álbum", "Download album") else tr("Baixar playlist", "Download playlist")) },
@@ -163,7 +163,14 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
         }
     }
     val downloads by (context.applicationContext as Aurral).downloaded.collectAsStateWithLifecycle()
-    CompositionLocalProvider(LocalQueue provides queueTracks,LocalStyle provides style,LocalDownloads provides downloads.keys,
+    val localKeys = remember(downloads,screen.tracks,session) {
+        val aliases = (context.applicationContext as Aurral).playlistAliases
+        downloads.keys + screen.tracks.filter {
+            (it.id > 0 && it.id.toString() in downloads) ||
+                (it.job != null && aliases[it.stream(session.url).toString()] in downloads)
+        }.map { it.key }
+    }
+    CompositionLocalProvider(LocalQueue provides queueTracks,LocalStyle provides style,LocalDownloads provides localKeys,
         LocalTrackOptions provides TrackOptions(model, if (disconnected || player == null) null else startRadio)) {
     ArtworkProvider(session) {
     ThemedApp(tints,if (route.selected) route.cover else localArt) {
@@ -185,7 +192,7 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
                     Row(Modifier.weight(1f).clickable { model.select(Tab.SEARCH) }.height(48.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         Icon(painterResource(R.drawable.ic_glass), null, Modifier.size(21.dp))
-                        Text(tr("Pesquisar", "Search"), Modifier.padding(start = 10.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(tr("Pesquisar", "Search"), Modifier.padding(start = 10.dp), maxLines=1, overflow=TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 } else {
                     Text(if (offline) collection?.title ?: tr("Sua biblioteca","Your library") else if(browsing) tr("Sua biblioteca", "Your library") else screen.parent?.title ?: screen.mix?.name ?: screen.tab.title, Modifier.weight(1f),
@@ -310,8 +317,8 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
                     LibraryBrowser(screen,model,saved) { songs,index,grid ->
                         val track = songs[index]
                         SongRow(track,player!=null,current==track.key,pending.contains(track.favoriteKey),
-                            {playTracks(songs,index)},{model.favorite(track)},{chosen=track},false,"save:"+track.key in pending,
-                            {model.offline(track,false)},grid) {enqueue(track,it)}
+                            {playTracks(songs,index)},{model.favorite(track)},{chosen=track},track.key in localKeys,"save:"+track.key in pending,
+                            {if (track.key in localKeys) removeCopy=track else model.offline(track,false)},grid) {enqueue(track,it)}
                     }
                 }
                 else if (offline && screen.group < 0) states.SaveableStateProvider("downloads") {
@@ -386,7 +393,7 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
                                         DownloadArt(collection.tracks,Modifier.widthIn(max = 230.dp).fillMaxWidth(.58f).aspectRatio(1f))
                                         Text(collection.title,Modifier.padding(top = 14.dp),style = MaterialTheme.typography.titleLarge,fontWeight = FontWeight.Bold)
                                         Text(collection.type + " · " + collection.tracks.size + if (collection.tracks.size == 1) tr(" faixa", " track") else tr(" faixas", " tracks"),color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Row(Modifier.horizontalScroll(rememberScrollState()),verticalAlignment = Alignment.CenterVertically) {
                                             Button({ play(0) },enabled = screen.tracks.isNotEmpty() && player != null) {
                                                 Icon(Icons.Default.PlayArrow,null); Text(tr("Tocar", "Play"))
                                             }
@@ -432,8 +439,8 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
                                     val track = screen.tracks[index]
                                     SongRow(track, player != null, current == track.key,
                                         pending.contains(track.favoriteKey), { play(index) }, { model.favorite(track) }, { chosen = track },
-                                        screen.kind == "offline", "save:" + track.key in pending,
-                                        { if (screen.kind == "offline") removeCopy = track else model.offline(track,false) }, playlist = screen.mix != null) { next ->
+                                        screen.kind == "offline" || track.key in localKeys, "save:" + track.key in pending,
+                                        { if (screen.kind == "offline" || track.key in localKeys) removeCopy = track else model.offline(track,false) }, playlist = screen.mix != null) { next ->
                                         enqueue(track,next)
                                     }
                                 }

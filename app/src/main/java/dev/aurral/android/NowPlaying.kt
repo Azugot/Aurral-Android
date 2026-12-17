@@ -104,8 +104,8 @@ fun NowPlaying(player: Player, remote: () -> Unit = {}) {
                         if (player.playbackState == Player.STATE_IDLE) player.prepare()
                         player.play()
                     }
-                    "toggle_shuffle" -> player.shuffleModeEnabled = !state.shuffle
-                    "toggle_repeat" -> player.repeatMode = nextRepeat(state.repeat)
+                    "toggle_shuffle" -> app.jumpy.tap(player)
+                    "toggle_repeat" -> player.repeatMode = if (app.jumpy.active) Player.REPEAT_MODE_OFF else nextRepeat(state.repeat)
                 }
             },{engine?.start()},status,buffering=state.buffering) { modifier -> Queue(player,state,timeline,modifier) }
     }
@@ -199,13 +199,13 @@ private fun Progress(player: Player, state: Transport, expanded: Boolean) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             do {
                 if (!dragging) position = player.currentPosition.coerceAtLeast(0L)
-                delay(750)
+                delay(240)
             } while (state.playing)
         }
     }
     val fraction = (position.toFloat() / state.duration.coerceAtLeast(1)).coerceIn(0f, 1f)
     if (expanded) {
-        Slider(fraction, { dragging = true; position = (it * state.duration).toLong() },
+        PlaybackSlider(fraction, { dragging = true; position = (it * state.duration).toLong() },
             modifier = Modifier.semantics { contentDescription = tr("Posição da música", "Track position") },
             enabled = state.seekable && state.duration > 0, onValueChangeFinished = {
                 player.seekTo(position)

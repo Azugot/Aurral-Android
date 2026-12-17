@@ -59,6 +59,9 @@ Screenshots of the Android app in English, using a sample library. The app also 
 
 - **Mini player and Now Playing** show artwork, download status and playback controls. Tap the mini player to expand it. Tap the song title to open its release, or tap the artist name to open their page. If several artists are credited, choose one from the artist picker.
 - **Queue and radio** let you play a track next, append it, jump to it, drag upcoming tracks to reorder them, or clear the upcoming queue. Reordering a shuffled queue keeps the displayed order and turns off shuffle. Use shuffle, repeat, autoplay or track radio to keep listening.
+- **Jumpy Shuffle** is optional. Enable **More → Settings → Playback → Allow Jumpy Shuffle**, turn on repeat and tap Shuffle five times in the expanded Android player. Each advance draws from the whole queue, so the current song can play again. Tap Jumpy, turn off repeat or disable the setting to leave this mode.
+- **Home screen widgets** come in two sizes. Add Aurral from your launcher's widget picker for playback controls and cover art, or choose Aurral · Recent for up to eight recent song shortcuts. Android controls the appearance of the lock-screen media card.
+- **Always-on display** is available from the full-screen player’s settings. It dims the display and moves the clock, title and artist periodically. Tap to exit. This mode keeps the screen awake with the app open and uses more battery than locking the phone.
 - **Lyrics** appear beneath the artwork when available. Tap the cover to flip to the detailed view, or tap the music notes to open full-page lyrics. Synced lyrics follow playback.
 - **Full-screen player** offers Minimal and Tabbed layouts with Chill, Beat or black backgrounds. Beat uses local audio. The top controls fade after inactivity and return when you touch the screen.
 - **Playback devices** let you control an Aurral player on the same account. Use **Move playback** to transfer the current track, position and queue between Android and another player, or between two remote players. The transfer replaces the destination queue. Enable incoming control under **Settings → Server** while the Android app is open.
@@ -84,7 +87,7 @@ Open **More → Settings** to manage appearance, streaming quality, offline list
 
 Choose **Settings → Offline listening → Scan current folder** or **Scan another folder**. Grant Android read access to the music folder and its subfolders. On newer Android versions you may need to select a subfolder inside Downloads. Connect to your Aurral server for the initial scan.
 
-The app compares the track title, artist, album, duration and file size with your library. It uses the filename when tags are missing and skips ambiguous versions. A match links the file in place. Removing a link leaves the original file intact. Changing its quality creates a new copy.
+The app compares the track title, artist, album, duration and file size with your library. It uses the filename when tags are missing and skips ambiguous versions. A match links the file in place. Linked tracks appear under their album in Offline and remain searchable in Tracks. Album and playlist downloads reuse matching files, including when a playlist uses a different entry ID. Removing a link leaves the original file intact. Changing its quality creates a new copy.
 
 ### Download location
 
