@@ -350,6 +350,46 @@ class BrowseUiTest {
         } finally { source.close(); files.clear(); app.streaming.edit().remove("localFirst").apply() }
     }
 
+    @Test fun onlineTrackShowsMetadataWhenTimelineIsUnknown() {
+        val session = (RuntimeEnvironment.getApplication() as Aurral).session!!
+        val track = Track(8,2,"Brighter","Artist",durationMs=213000)
+        ui.runOnIdle {
+            player.setMediaItem(track.media(session.url))
+            assertEquals(213000L,player.trackDuration())
+        }
+        waitText("Brighter")
+        ui.onNodeWithText("Brighter").performClick()
+        waitText("3:33")
+    }
+
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    @Test fun interruptedStreamReopensSavedCopyAtSamePosition() {
+        val app = RuntimeEnvironment.getApplication() as Aurral
+        val session = app.session!!
+        val song = Track(8,2,"Onda","Lua")
+        val uri = song.stream(session.url).toString()
+        val files = Offline(app.noBackupFilesDir,session)
+        kotlinx.coroutines.runBlocking { files.download(app.api,session,song) }
+        try {
+            ui.runOnIdle {
+                app.playbackSource.attach(player)
+                player.setMediaItem(song.media(session.url),12345L)
+                app.playbackSource.record(uri,local=false,hasCopy=true)
+                app.playbackSource.useSavedCopy()
+                assertEquals(12345L,player.currentPosition)
+                assertEquals(false,player.playWhenReady)
+            }
+            val source = app.audioSources().createDataSource()
+            try {
+                source.open(androidx.media3.datasource.DataSpec.Builder().setUri(uri).build())
+                assertEquals("file",source.uri?.scheme)
+            } finally { source.close() }
+        } finally {
+            ui.runOnIdle { app.playbackSource.attach(null) }
+            files.clear()
+        }
+    }
+
     @Test fun transfersQueueAndReceivesControls() {
         val session = (RuntimeEnvironment.getApplication() as Aurral).session!!
         val songs = listOf(Track(8,2,"Onda","Vento"),Track(0,0,"Na fila","Lua",job = "library:21"))

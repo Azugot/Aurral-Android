@@ -11,9 +11,19 @@ internal class PlaybackSource(private val app: Aurral) : Player.Listener {
     private data class Origin(val local: Boolean, val hasCopy: Boolean)
     private val origins = ConcurrentHashMap<String, Origin>()
     private var player: ExoPlayer? = null
+    val networkChecks = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+    private val stalled = Runnable {
+        val audio = player ?: return@Runnable
+        if (audio.playbackState == Player.STATE_BUFFERING && audio.playWhenReady && streaming) {
+            networkChecks.tryEmit(Unit)
+            useSavedCopy()
+        }
+    }
     @Volatile private var retry: Pair<String,Boolean>? = null
 
     fun attach(audio: ExoPlayer?) {
+        main.removeCallbacks(stalled)
         player?.removeListener(this)
         origins.clear()
         retry = null
@@ -26,6 +36,8 @@ internal class PlaybackSource(private val app: Aurral) : Player.Listener {
         return player?.currentMediaItem?.song()?.stream(session.url)?.toString()
     }
 
+    val streaming get() = player?.playWhenReady == true && current()?.let { origins[it]?.local == false } == true
+
     fun useLocal(uri: String): Boolean {
         if (app.api.blocked || app.api.assets?.offline == true) return true
         return retry?.takeIf { it.first == uri }?.second ?: app.streaming.getBoolean("localFirst",false)
@@ -37,15 +49,57 @@ internal class PlaybackSource(private val app: Aurral) : Player.Listener {
 
     override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
         retry = null
-        if (item == null) origins.clear()
+        if (item == null) {
+            origins.clear()
+            return
+        }
+        // A restored playlist can start before its screen has rebuilt the download aliases.
+        val session = app.session ?: return
+        val song = item.song()
+        if (song.job != null && song.id > 0) {
+            app.playlistAliases.putIfAbsent(song.stream(session.url).toString(),song.id.toString())
+        }
+    }
+
+    override fun onEvents(player: Player, events: Player.Events) {
+        if (!events.containsAny(Player.EVENT_PLAYBACK_STATE_CHANGED, Player.EVENT_PLAY_WHEN_READY_CHANGED,
+                Player.EVENT_MEDIA_ITEM_TRANSITION)) return
+        main.removeCallbacks(stalled)
+        if (player.playbackState == Player.STATE_BUFFERING && player.playWhenReady) {
+            main.postDelayed(stalled, 4000)
+        }
+    }
+
+    fun useSavedCopy() {
+        val audio = player ?: return
+        val uri = current() ?: return
+        val origin = origins[uri] ?: return
+        if (origin.local || retry?.second == true || audio.playbackState == Player.STATE_ENDED) return
+        val saved = app.downloaded.value
+        val song = audio.currentMediaItem?.song() ?: return
+        if (!origin.hasCopy && song.key !in saved && (app.playlistAliases[uri] ?: uri) !in saved) return
+        retry = uri to true
+        // Discard the streaming period and its byte offsets before seeking in the saved encoding.
+        val position = audio.currentPosition.coerceAtLeast(0)
+        audio.stop()
+        audio.seekTo(audio.currentMediaItemIndex,position)
+        audio.prepare()
     }
 
     override fun onPlayerError(error: PlaybackException) {
         val audio = player ?: return
         val uri = current() ?: return
         val origin = origins[uri] ?: return
-        if (retry != null || app.api.blocked || !origin.hasCopy) return
-        retry = uri to !origin.local
+        if (!origin.local) networkChecks.tryEmit(Unit)
+        if (retry != null || app.api.blocked) return
+        if (!origin.local) {
+            main.post {
+                if (player === audio && current() == uri && audio.playerError === error) useSavedCopy()
+            }
+            return
+        }
+        if (app.api.assets?.offline == true || !origin.hasCopy) return
+        retry = uri to false
         val index = audio.currentMediaItemIndex
         val position = audio.currentPosition.coerceAtLeast(0)
         val play = audio.playWhenReady

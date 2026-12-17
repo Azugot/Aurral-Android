@@ -51,6 +51,7 @@ internal class Offline(root: File, private val session: Session, context: androi
         for (song in songs) {
             val audio = audio(entry(song))
             put(song.key,audio)
+            if (song.job != null) put(song.stream(session.url).toString(),audio)
             if (song.id > 0) put(song.id.toString(),audio)
             if (song.id > 0 && song.albumId > 0)
                 put(song.copy(job=null).stream(session.url).toString(),audio)
@@ -70,7 +71,7 @@ internal class Offline(root: File, private val session: Session, context: androi
             File(tmp,"organized").createNewFile()
             File(tmp,"bytes").writeText(file.size.toString())
             File(tmp,"song").writeText(JSONObject().put("id",song.id).put("albumId",song.albumId)
-                .put("favoriteKey",song.favoriteKey).put("favorite",song.favorite)
+                .put("durationMs",song.durationMs).put("favoriteKey",song.favoriteKey).put("favorite",song.favorite)
                 .put("artist",song.artist).put("album",song.album).put("title",song.title)
                 .put("artists",org.json.JSONArray(song.credits)).toString())
             return tmp.renameTo(target)
@@ -89,7 +90,7 @@ internal class Offline(root: File, private val session: Session, context: androi
             val data = JSONObject(File(dir,"song").readText())
             val track = Track(data.getLong("id"), data.getLong("albumId"), data.getString("title"),
                 data.getString("artist"), data.getString("album"), favoriteKey=data.text("favoriteKey").ifBlank { null },
-                favorite=data.optBoolean("favorite"), job = data.text("job").ifBlank { null },
+                durationMs=data.audioDuration(), favorite=data.optBoolean("favorite"), job = data.text("job").ifBlank { null },
                 artwork = data.text("artwork"), recordHistory = data.optBoolean("history",true), credits = data.credits())
             require(entry(track) == dir)
             val size = size(dir)
@@ -148,7 +149,7 @@ internal class Offline(root: File, private val session: Session, context: androi
             File(temp,"song").writeText(JSONObject().put("id",song.id).put("albumId",song.albumId)
                 .put("job",song.job).put("history",song.recordHistory).put("artists",org.json.JSONArray(song.credits))
                 .put("artwork",artworkUrl(session.url,song.artwork)?.encodedPath)
-                .put("favoriteKey",song.favoriteKey).put("favorite",song.favorite)
+                .put("durationMs",song.durationMs).put("favoriteKey",song.favoriteKey).put("favorite",song.favorite)
                 .put("artist",song.artist).put("album",song.album).put("title",song.title).toString())
             ensureActive()
             File(temp,"bytes").writeText(File(temp,"audio").length().toString())

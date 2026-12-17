@@ -113,7 +113,7 @@ suspend fun AurralApi.searchResults(session: Session, query: String, local: Bool
         val id = it.optLong(if (local) "id" else "libraryTrackId")
         val albumId = it.optLong("libraryAlbumId")
         if (id <= 0 || albumId <= 0 || it.text("streamPath").isBlank()) return@mapNotNull null
-        Track(id, albumId, it.text("title"), it.text("artistName"), it.text("albumTitle"), credits = it.credits())
+        Track(id, albumId, it.text("title"), it.text("artistName"), it.text("albumTitle"), credits = it.credits(), durationMs = it.audioDuration(albumId))
     }
     if (local) return Results(playable,
         albums.filter { it.optLong("libraryId") > 0 }.map {

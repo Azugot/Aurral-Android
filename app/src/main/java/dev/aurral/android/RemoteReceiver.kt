@@ -33,7 +33,7 @@ internal class RemoteReceiver(private val session: Session, private val player: 
             .put("currentIndex",if (row == null) -1 else positionIndex).put("currentTrack",row ?: JSONObject.NULL)
             .put("isPlaying",player.isPlaying).put("isStarting",player.playWhenReady && !player.isPlaying)
             .put("isLoading",player.isLoading).put("position",player.currentPosition.coerceAtLeast(0)/1000.0)
-            .put("duration",player.duration.coerceAtLeast(0)/1000.0).put("volume",player.volume.toDouble())
+            .put("duration",player.trackDuration()/1000.0).put("volume",player.volume.toDouble())
             .put("autoplayEnabled",radio?.enabled?.value ?: false)
             .put("muted",player.volume == 0f).put("canSetVolume",true).put("isShuffleEnabled",player.shuffleModeEnabled)
             .put("repeatMode",listOf("off","one","all")[player.repeatMode]).put("outputLabel",JSONObject.NULL)

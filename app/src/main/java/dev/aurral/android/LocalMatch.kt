@@ -91,7 +91,7 @@ internal suspend fun scanFolder(app:Aurral,session:Session,tree:Uri?, choose: su
                 if(album<=0) continue
                 val card=albums[album]
                 val song=Track(id,album,title,row.text("artistName").ifBlank { card?.subtitle.orEmpty() },
-                    card?.title.orEmpty(),credits=row.credits())
+                    card?.title.orEmpty(),credits=row.credits(),durationMs=media.audioDuration())
                 index.getOrPut(musicKey(title)) { mutableListOf() }.add(Candidate(song,media.optLong("durationMs"),media.optLong("size")))
             }
         }

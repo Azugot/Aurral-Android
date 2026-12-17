@@ -151,7 +151,7 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
             app.api.http.dispatcher.cancelAll()
             enterOffline()
         } else reconnect()
-        app.playbackSource.refresh()
+        if (on) app.playbackSource.refresh()
     }
     val disconnected = MutableStateFlow(false)
     private val net = app.getSystemService(android.net.ConnectivityManager::class.java)
@@ -184,7 +184,9 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
     private fun setOffline(value: Boolean) {
         disconnected.value = value || app.api.blocked
         app.api.assets?.offline = disconnected.value
-        if (!disconnected.value) app.session?.let { app.listening.flush(it) }
+        if (disconnected.value) {
+            if (!app.api.blocked) app.playbackSource.useSavedCopy()
+        } else app.session?.let { app.listening.flush(it) }
     }
     private fun enterOffline() {
         history.clear()
@@ -228,11 +230,14 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
     init {
         net?.registerDefaultNetworkCallback(callback)
         viewModelScope.launch {
+            app.playbackSource.networkChecks.collect { checkNetwork() }
+        }
+        viewModelScope.launch {
             while (true) {
                 delay(45000)
                 val owner = app.session ?: continue
                 if (!app.api.blocked && (disconnected.value || app.api.routes?.configured == true ||
-                    app.listening.pending(owner))) checkNetwork()
+                    app.playbackSource.streaming || app.listening.pending(owner))) checkNetwork()
             }
         }
         perform(Screen()) {
@@ -273,6 +278,7 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
+                if (error is IOException && error !is HttpError && app.session != null) checkNetwork()
                 if (error is HttpError && error.status == 401 && app.session != null) {
                     clearNavigation()
                     synchronized(app) { app.session = null }

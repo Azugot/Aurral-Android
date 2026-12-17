@@ -26,6 +26,7 @@ fun Track.media(base: HttpUrl): MediaItem = MediaItem.Builder()
             putBoolean("favorite",favorite)
             putLong("albumId", albumId)
             putLong("trackId", id)
+            putLong("durationMs",durationMs)
             putString("job", job)
             putStringArray("credits", credits.toTypedArray())
             putString("artwork", artwork)
@@ -71,10 +72,16 @@ class PlaybackService : MediaSessionService() {
 fun MediaItem.song(): Track = with(mediaMetadata) {
     Track(extras?.getLong("trackId") ?: 0, extras?.getLong("albumId") ?: 0,
         title?.toString().orEmpty(), artist?.toString().orEmpty(), albumTitle?.toString().orEmpty(),
+        durationMs = extras?.getLong("durationMs") ?: 0L,
         favoriteKey = extras?.getString("favoriteKey"), favorite = extras?.getBoolean("favorite") == true,
         credits = extras?.getStringArray("credits")?.toList().orEmpty(),
         job = extras?.getString("job"), artwork = extras?.getString("artwork").orEmpty(),
         recordHistory = extras?.getBoolean("history", true) ?: true, automatic = extras?.getBoolean("automatic") == true)
+}
+
+internal fun Aurral.indexedAudio(uri: String): java.io.File? {
+    val saved = downloaded.value
+    return saved[uri] ?: playlistAliases[uri]?.let { saved[it] }
 }
 
 @OptIn(UnstableApi::class)
@@ -101,7 +108,7 @@ fun Aurral.audioSources(): DataSource.Factory = DataSource.Factory {
         val uri = spec.uri.toString()
         val offline = files ?: Offline(app.noBackupFilesDir, session).also { files = it }
         val local = offline.resolve(uri)
-            ?: app.downloaded.value[app.playlistAliases[uri] ?: uri]?.takeIf { it.length() > 0 }
+            ?: app.indexedAudio(uri)?.takeIf { it.length() > 0 }
         val path = runCatching { local?.mediaUri() }.getOrNull()
         val preferred = selectedLocal ?: app.playbackSource.useLocal(uri)
         val useLocal = preferred && path != null && (path.scheme != "content" || runCatching {

@@ -15,6 +15,7 @@ internal fun Track.remoteRow(session: Session): JSONObject {
             .put("title",song.title.take(300)).put("artist",song.artist.take(300)).put("album",song.album.take(300))
             .put("src","/$path").put("recordHistory",song.recordHistory)
             .put("artwork",art?.let { "/$it" } ?: JSONObject.NULL)
+        if (song.durationMs > 0) row.put("durationMs",song.durationMs)
         song.favoriteKey?.let { row.put("favoriteId",it) }
         if (song.albumId > 0 && song.id > 0) row.put("libraryAlbumId",song.albumId).put("libraryTrackId",song.id)
         return row
@@ -57,7 +58,7 @@ internal fun JSONObject.remoteTrack(): Track {
         val id = if (library) parts[3].toLong() else row.optLong("libraryTrackId")
         val album = if (library) parts[2].toLong() else row.optLong("libraryAlbumId")
         require(job != null || (id > 0 && album > 0))
-        return Track(id,album,row.text("title"),row.text("artist"),row.text("album"),job = job, credits = row.credits(),
+        return Track(id,album,row.text("title"),row.text("artist"),row.text("album"),job = job, credits = row.credits(), durationMs = row.audioDuration(album),
             artwork = row.text("artwork"), recordHistory = row.optBoolean("recordHistory",true))
 }
 

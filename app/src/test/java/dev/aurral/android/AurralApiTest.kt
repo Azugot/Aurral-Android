@@ -80,12 +80,12 @@ class AurralApiTest {
             "albums":[{"id":7,"artistId":3}],"tracks":[
             {"id":1,"available":false,"files":[]},
             {"id":2,"title":"Faixa","artistName":null,"available":true,"albums":[{"albumId":6}],
-             "files":[{"albumId":6,"available":false},{"albumId":7,"available":true}]}
+             "files":[{"albumId":6,"available":false,"durationMs":1000},{"albumId":7,"available":true,"durationMs":213000}]}
         ]}""")
         val result = api.library(session, "A & B", 2, favorites = true)
         assertEquals(2, result.number)
         assertTrue(result.hasMore)
-        assertEquals(Track(2, 7, "Faixa", "Banda"), result.tracks.single())
+        assertEquals(Track(2, 7, "Faixa", "Banda", durationMs=213000), result.tracks.single())
         assertEquals("/musica/api/library/stream/7/2", result.tracks.single().stream(base).encodedPath)
         val request = server.takeRequest()
         assertEquals("Bearer abc", request.getHeader("Authorization"))

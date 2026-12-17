@@ -24,13 +24,27 @@ class Session(val url: HttpUrl, val username: String, val token: String?, val ro
 }
 data class Track(val id: Long, val albumId: Long, val title: String, val artist: String,
     val album: String = "", val favoriteKey: String? = null, val favorite: Boolean = false,
-    val job: String? = null, val artwork: String = "", val recordHistory: Boolean = true, val automatic: Boolean = false, val credits: List<String> = emptyList()) {
+    val job: String? = null, val artwork: String = "", val recordHistory: Boolean = true, val automatic: Boolean = false, val credits: List<String> = emptyList(), val durationMs: Long = 0L) {
     val key get() = if (job == null) id.toString() else "job:$job"
     val cover get() = if (albumId > 0) albumImage(albumId) else artwork
     fun stream(base: HttpUrl) = if (job == null) base.resolve("api/library/stream/$albumId/$id")!!
         else base.resolve("api/playlists/stream/")!!.withId(job)
 }
 data class Page(val tracks: List<Track>, val number: Int, val hasMore: Boolean, val cards: List<CardItem> = emptyList(), val entries: List<PlaylistEntry> = emptyList(), val album:CardItem?=null)
+internal fun JSONObject.audioDuration(albumId: Long = 0): Long {
+    for (field in listOf("files","albums")) {
+        val match = objects(field).firstOrNull {
+            it.optLong("albumId") == albumId && it.optBoolean("available",true) && it.optLong("durationMs") > 0
+        }
+        if (match != null) return match.getLong("durationMs")
+        if (albumId <= 0) {
+            val only = objects(field).filter { it.optBoolean("available",true) }.singleOrNull()
+            only?.optLong("durationMs")?.takeIf { it > 0 }?.let { return it }
+        }
+    }
+    return optLong("durationMs").coerceAtLeast(0)
+}
+
 class HttpError(val status: Int) : IOException()
 class Incompatible : IOException()
 
@@ -199,7 +213,8 @@ class AurralApi(client: OkHttpClient = OkHttpClient()) {
             val info = byId[album]
             val artist = track.text("artistName").ifBlank { info?.subtitle.orEmpty() }
             Track(track.getLong("id"), album, track.getString("title"), artist, info?.title.orEmpty(),
-                track.text("identityKey").takeIf { it.isNotBlank() }?.let { "song:$it" }, track.optBoolean("userFavorite"), credits = track.credits())
+                track.text("identityKey").takeIf { it.isNotBlank() }?.let { "song:$it" }, track.optBoolean("userFavorite"), credits = track.credits(),
+                durationMs = track.audioDuration(album))
                 .takeIf { track.optBoolean("available") || (selected != null && assets?.session === session && assets?.hasLocal(it) == true) }
         }
         val entries = if (selected == null) emptyList() else {

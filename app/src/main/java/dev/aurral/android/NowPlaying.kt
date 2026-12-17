@@ -43,29 +43,42 @@ private data class Transport(
     val count: Int, val duration: Long, val seekable: Boolean, val buffering: Boolean
 )
 
+internal fun Player.trackDuration() = duration.takeIf { it > 0 }
+    ?: currentMediaItem?.mediaMetadata?.extras?.getLong("durationMs")?.coerceAtLeast(0) ?: 0L
+
 private fun Player.snapshot() = Transport(
     currentMediaItem, currentMediaItemIndex,
     playWhenReady && playbackState != Player.STATE_ENDED && playerError == null, playerError != null,
     hasPreviousMediaItem(), hasNextMediaItem(), repeatMode, shuffleModeEnabled, mediaItemCount,
-    duration.coerceAtLeast(0), isCurrentMediaItemSeekable, playbackState == Player.STATE_BUFFERING
+    trackDuration(), isCurrentMediaItemSeekable, playbackState == Player.STATE_BUFFERING
 )
 
 @Composable
 fun NowPlaying(player: Player, remote: () -> Unit = {}) {
-    var state by remember(player) { mutableStateOf(player.snapshot()) }
+    var snapshot by remember(player) { mutableStateOf(player.snapshot()) }
     var expanded by rememberSaveable { mutableStateOf(false) }
     var timeline by remember { mutableIntStateOf(0) }
     DisposableEffect(player) {
         val listener = object : Player.Listener {
             override fun onEvents(player: Player, events: Player.Events) {
-                state = player.snapshot()
+                snapshot = player.snapshot()
                 if (events.contains(Player.EVENT_TIMELINE_CHANGED)) timeline++
             }
         }
         player.addListener(listener)
         onDispose { player.removeListener(listener) }
     }
-    val item = state.item ?: return
+    val item = snapshot.item ?: return
+    val app = androidx.compose.ui.platform.LocalContext.current.applicationContext as Aurral
+    val fallback = key(item.mediaId) {
+        produceState(0L, item, snapshot.duration) {
+            if (snapshot.duration <= 0) {
+                delay(600)
+                value = app.findDuration(item.song())
+            }
+        }.value
+    }
+    val state = if (snapshot.duration > 0) snapshot else snapshot.copy(duration = fallback)
     val title = item.mediaMetadata.title?.toString().orEmpty()
     val artist = if (state.failed) tr("Falha ao tocar. Tente de novo.", "Playback failed. Try again.") else item.mediaMetadata.artist?.toString().orEmpty()
     Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surface) {
@@ -89,7 +102,6 @@ fun NowPlaying(player: Player, remote: () -> Unit = {}) {
         }
     }
     if (expanded) {
-        val app = androidx.compose.ui.platform.LocalContext.current.applicationContext as Aurral
         val engine = app.radio
         val autoplay = engine?.enabled?.collectAsState()?.value ?: false
         val status = engine?.message?.collectAsState()?.value.orEmpty()
@@ -208,7 +220,7 @@ private fun Progress(player: Player, state: Transport, expanded: Boolean) {
             } while (state.playing)
         }
     }
-    val fraction = (position.toFloat() / state.duration.coerceAtLeast(1)).coerceIn(0f, 1f)
+    val fraction = if (state.duration > 0) (position.toFloat() / state.duration).coerceIn(0f, 1f) else 0f
     if (expanded) {
         PlaybackSlider(fraction, { dragging = true; position = (it * state.duration).toLong() },
             modifier = Modifier.semantics { contentDescription = tr("Posição da música", "Track position") },

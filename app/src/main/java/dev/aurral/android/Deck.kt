@@ -190,7 +190,7 @@ internal fun Deck(song: Track, playing: Boolean, position: Long, duration: Long,
                     }
                     val progress = @Composable {
                         var drag by remember(song.key) { mutableStateOf<Float?>(null) }
-                        val ratio = (position.toFloat()/duration.coerceAtLeast(1L)).coerceIn(0f,1f)
+                        val ratio = if (duration > 0) (position.toFloat()/duration).coerceIn(0f,1f) else 0f
                         PlaybackSlider(drag ?: ratio,{drag=it},Modifier.semantics { contentDescription=tr("Posição da música", "Track position") },
                             enabled=seekable && duration>0 && enabled,onValueChangeFinished={drag?.let { seek((it*duration).toLong()) }; drag=null})
                         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
