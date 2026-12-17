@@ -532,6 +532,16 @@ class BrowseUiTest {
         ui.runOnIdle { assertEquals("Remota",player.currentMediaItem!!.song().title) }
         ui.runOnIdle { assertEquals(true,player.playWhenReady) }
     }
+    @Test fun sessionCoverHandlesValidLargeAndInvalidImages() {
+        for (width in listOf(480,1280)) {
+            val source = android.graphics.Bitmap.createBitmap(width,width,android.graphics.Bitmap.Config.ARGB_8888)
+            val out = java.io.ByteArrayOutputStream()
+            source.compress(android.graphics.Bitmap.CompressFormat.PNG,100,out)
+            assertEquals(minOf(width,640),decodeSessionCover(out.toByteArray())?.width)
+        }
+        assertEquals(null,decodeSessionCover(byteArrayOf(1,2,3)))
+    }
+
     @Test fun filtersScanCurrentQueueAndNewAdditions() {
         val app = RuntimeEnvironment.getApplication() as Aurral
         val base = app.session!!.url

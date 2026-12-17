@@ -170,19 +170,20 @@ internal class SessionArt(private val app:Aurral,private val player:Player) : Pl
         val owner = app.session ?: return
         val assets = app.api.assets ?: return
         loading = scope.launch {
-            val cover = withContext(Dispatchers.IO) {
-                val bytes = assets.tagCover(track) ?: return@withContext null
-                val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                BitmapFactory.decodeByteArray(bytes,0,bytes.size,opts)
-                opts.inJustDecodeBounds = false
-                while (maxOf(opts.outWidth,opts.outHeight)/opts.inSampleSize > 640) opts.inSampleSize *= 2
-                BitmapFactory.decodeByteArray(bytes,0,bytes.size,opts)
-            } ?: return@launch
-            val jpeg = withContext(Dispatchers.Default) {
-                java.io.ByteArrayOutputStream().use {
-                    cover.compress(Bitmap.CompressFormat.JPEG,84,it)
-                    it.toByteArray()
-                }
+            val (cover, jpeg) = try {
+                withContext(Dispatchers.IO) {
+                    val bytes = assets.tagCover(track) ?: return@withContext null
+                    val image = decodeSessionCover(bytes) ?: return@withContext null
+                    java.io.ByteArrayOutputStream().use { out ->
+                        if (!image.compress(Bitmap.CompressFormat.JPEG,84,out)) return@withContext null
+                        image to out.toByteArray()
+                    }
+                } ?: return@launch
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Artwork is optional. A decoder or cache failure must not stop playback.
+                return@launch
             }
             if (app.session !== owner || player.currentMediaItem != item) return@launch
             val metadata = item.mediaMetadata.buildUpon().setArtworkData(jpeg,MediaMetadata.PICTURE_TYPE_FRONT_COVER).build()
@@ -194,4 +195,14 @@ internal class SessionArt(private val app:Aurral,private val player:Player) : Pl
         scope.cancel()
         WidgetState.update(app,null)
     }
+}
+
+internal fun decodeSessionCover(bytes: ByteArray): Bitmap? {
+    val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes,0,bytes.size,opts)
+    if (opts.outWidth <= 0 || opts.outHeight <= 0) return null
+    opts.inSampleSize = 1
+    opts.inJustDecodeBounds = false
+    while (maxOf(opts.outWidth,opts.outHeight)/opts.inSampleSize > 640) opts.inSampleSize *= 2
+    return BitmapFactory.decodeByteArray(bytes,0,bytes.size,opts)
 }
