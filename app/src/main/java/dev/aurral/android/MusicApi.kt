@@ -19,7 +19,7 @@ data class MusicList(val id: String, val name: String, val flow: Boolean, val si
     val ownerName: String = "", val provider: String = "", val browse: String = "", val art: String = "",
     val keepRemoved:Boolean=false, val syncHours:Int=24)
 
-data class PlaylistEntry(val id: String, val title: String, val artist: String, val ready: Boolean, val album:String="")
+data class PlaylistEntry(val id: String, val title: String, val artist: String, val ready: Boolean, val album:String="", val queued: Boolean = false)
 data class ListContents(val playable: List<Track>, val unavailable: Int, val entries: List<PlaylistEntry>)
 data class JobRow(val title: String, val artist: String, val status: String, val label: String,
     val detail: String, val job: String, val canReview: Boolean, val canCancel: Boolean)
@@ -90,7 +90,7 @@ suspend fun AurralApi.contents(session: Session, list: MusicList): ListContents 
     }
     return ListContents(playable, jobs.size - playable.size, jobs.map {
         PlaylistEntry(it.text("id"), it.text("trackName").ifBlank { it.text("title") },
-            it.text("artistName").ifBlank { it.text("artist") }, it.text("status") == "done" && it.text("id").isNotBlank(),it.text("albumName"))
+            it.text("artistName").ifBlank { it.text("artist") }, it.text("status") == "done" && it.text("id").isNotBlank(),it.text("albumName"),it.text("status") in activeRequests)
     })
 }
 

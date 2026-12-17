@@ -92,6 +92,7 @@ internal fun CollectionArt(modifier: Modifier, album: CardItem? = null, list: Mu
                 ActionDivider()
                 if(saved[key]!=true) Action(R.drawable.ic_download,tr("Baixar","Download")) { model.downloadAll(data); close() }
             }
+            if (list != null) PlaylistDownloadActions(list,session,::close)
             if(key in saved) Action(R.drawable.ic_bin,tr("Remover download","Remove download"),danger=true) { model.deleteGroup(key); close() }
             if(list!=null && !list.flow && list.browse.isEmpty() && (list.ownerName.isBlank() || list.ownerName==session.username))
                 Action(R.drawable.ic_pencil,tr("Renomear","Rename")) { rename=true }

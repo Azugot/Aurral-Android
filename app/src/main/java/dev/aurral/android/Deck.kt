@@ -264,6 +264,7 @@ internal fun Deck(song: Track, playing: Boolean, position: Long, duration: Long,
                             }
                         } else {
                             if (queueVisible && !compact) {
+                                if (device == null) LoungePanel()
                                 Row(verticalAlignment=Alignment.CenterVertically) {
                                     Text("Autoplay",Modifier.weight(1f),fontWeight=FontWeight.Bold,fontSize=19.sp)
                                     Switch(auto,autoChange,enabled=enabled)

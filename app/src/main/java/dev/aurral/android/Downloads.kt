@@ -123,7 +123,7 @@ internal fun Downloads(screen: Screen, model:LibraryModel, open: (Int) -> Unit, 
                     Box {
                         IconButton({ menu = true }) {
                             Icon(Icons.Default.MoreVert,tr("Opções de ", "Options for ")+track.title,Modifier.size(24.dp)
-                                .background(if (grid) Color(0xA6000000) else Color.Transparent,RoundedCornerShape(12.dp)),
+                                .background(if (grid) Color(0xA6000000) else Color.Transparent,RoundedCornerShape(12.dp)).padding(3.dp),
                                 tint = if (grid) Color.White else LocalContentColor.current)
                         }
                         if (menu && tile.group>=0) {

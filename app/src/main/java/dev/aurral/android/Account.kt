@@ -63,7 +63,7 @@ private fun CategoryRow(icon: Int, title: String, summary: String, open: () -> U
     ListItem(modifier = Modifier.clickable(onClick = open),
         colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
         headlineContent = { Text(title, fontWeight = FontWeight.SemiBold) },
-        supportingContent = { Text(summary, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        supportingContent = { Text(summary, maxLines = 2, overflow = TextOverflow.Ellipsis) },
         leadingContent = { Icon(painterResource(icon), null, tint = MaterialTheme.colorScheme.primary) },
         trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null) })
 }
@@ -125,28 +125,29 @@ internal fun AppSettings(session: Session, disconnected: Boolean, receive: Boole
                         verticalArrangement = Arrangement.spacedBy(14.dp)) {
                         when (page) {
                             Category.HOME -> {
-                                Surface(shape = RoundedCornerShape(20.dp)) {
-                                    Column {
-                                        CategoryRow(R.drawable.ic_tune, tr("Personalização", "Appearance"),
-                                            tr("Tema, cores e player", "Theme, colors and player"), appearance)
-                                        CategoryRow(R.drawable.ic_shuffle, categoryTitle(Category.QOL),
-                                            "Jumpy Shuffle, Nocapella, Nostrumental") { page = Category.QOL }
-                                        CategoryRow(R.drawable.ic_volume, categoryTitle(Category.STREAM),
-                                            "Wi-Fi · ${qualityText(wifi)}   /   ${tr("Móvel","Mobile")} · ${qualityText(mobile)}") { page = Category.STREAM }
-                                        CategoryRow(R.drawable.ic_download, categoryTitle(Category.OFFLINE),
-                                            tr("Armazenamento", "Storage")) { page = Category.OFFLINE }
-                                    }
+                                SettingsGroup(tr("Reprodução","Playback")) {
+                                    CategoryRow(R.drawable.ic_volume,categoryTitle(Category.STREAM),
+                                        "Wi-Fi · ${qualityText(wifi)}   /   ${tr("Móvel","Mobile")} · ${qualityText(mobile)}") { page = Category.STREAM }
+                                    CategoryRow(R.drawable.ic_download,categoryTitle(Category.OFFLINE),
+                                        tr("Armazenamento","Storage")) { page = Category.OFFLINE }
+                                    CategoryRow(R.drawable.ic_shuffle,categoryTitle(Category.QOL),
+                                        "Jumpy Shuffle, Nocapella, Nostrumental") { page = Category.QOL }
                                 }
-                                Surface(shape = RoundedCornerShape(20.dp)) {
-                                    Column {
-                                        CategoryRow(R.drawable.ic_download,categoryTitle(Category.BACKUP),
-                                            tr("Preferências, fila e arquivos","Preferences, queue and files")) { page = Category.BACKUP }
-                                        CategoryRow(R.drawable.ic_devices, categoryTitle(Category.SERVER), session.url.host) { page = Category.SERVER }
-                                        CategoryRow(R.drawable.ic_person_line, categoryTitle(Category.ACCOUNT), session.username) { page = Category.ACCOUNT }
-                                        CategoryRow(R.drawable.ic_info_line, categoryTitle(Category.ABOUT), "Aurral Android · $version") { page = Category.ABOUT }
-                                    }
+                                SettingsGroup(tr("Experiência","Experience")) {
+                                    CategoryRow(R.drawable.ic_tune,tr("Personalização","Appearance"),
+                                        tr("Tema, cores e player","Theme, colors and player"),appearance)
+                                    ListItem(headlineContent = { Text(tr("Idioma","Language")) }, trailingContent = { LanguagePicker() },
+                                        colors = ListItemDefaults.colors(containerColor = colors.surfaceContainer))
                                 }
-                                ListItem(headlineContent = { Text(tr("Idioma","Language")) }, trailingContent = { LanguagePicker() })
+                                SettingsGroup(tr("Conta e dados","Account and data")) {
+                                    CategoryRow(R.drawable.ic_person_line,categoryTitle(Category.ACCOUNT),session.username) { page = Category.ACCOUNT }
+                                    CategoryRow(R.drawable.ic_devices,categoryTitle(Category.SERVER),
+                                        session.url.host + if (disconnected) " · Offline" else " · Online") { page = Category.SERVER }
+                                    CategoryRow(R.drawable.ic_download,categoryTitle(Category.BACKUP),
+                                        tr("Preferências, fila e arquivos","Preferences, queue and files")) { page = Category.BACKUP }
+                                    CategoryRow(R.drawable.ic_info_line,categoryTitle(Category.ABOUT),"Aurral Android · $version") { page = Category.ABOUT }
+                                }
+
 
                             }
                             Category.QOL -> {
@@ -227,4 +228,11 @@ internal fun AppSettings(session: Session, disconnected: Boolean, receive: Boole
             confirmButton = { TextButton(signOut) { Text(tr("Sair da conta","Sign out"), color = colors.error) } },
             dismissButton = { TextButton({ confirm = false }) { Text(tr("Cancelar","Cancel")) } })
     }
+}
+
+@Composable
+private fun SettingsGroup(label: String, content: @Composable ColumnScope.() -> Unit) {
+    Text(label,style = MaterialTheme.typography.titleSmall,color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(start = 12.dp))
+    Surface(shape = RoundedCornerShape(20.dp)) { Column(content = content) }
 }

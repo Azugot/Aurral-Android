@@ -107,6 +107,8 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
     private val store = SessionStore(app)
     private val state = MutableStateFlow(Screen(busy = true))
     val screen = state.asStateFlow()
+    val restoring = MutableStateFlow(true)
+    private var indexing: Job? = null
     private var job: Job? = null
     private val history = ArrayDeque<Screen>()
     private val tabs = mutableMapOf<Tab, Screen>()
@@ -121,7 +123,7 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
     private val downloads = mutableMapOf<String, Job>()
 
     private var batch: Job? = null
-    private val storageBusy get() = batch?.isActive == true || app.playlistSync.busy
+    private val storageBusy get() = indexing?.isActive == true || batch?.isActive == true || app.playlistSync.busy
     val saved = MutableStateFlow<Map<String,Boolean>>(emptyMap())
     private suspend fun updateGroups(session: Session) {
         val (known,index) = withContext(Dispatchers.IO) {
@@ -133,12 +135,12 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
             app.downloaded.value = index
         }
     }
-    internal val center = DownloadCenter()
+    internal val center = app.center
     private var lastGroup: Screen? = null
     fun retryFailed() {
         if (storageBusy || downloads.isNotEmpty() || disconnected.value) return
         val group = lastGroup
-        if (group != null) downloadAll(group)
+        if (group != null && !center.fromSync) downloadAll(group)
         else center.failed().forEach { offline(it,false) }
     }
     val progress = MutableStateFlow("")
@@ -150,6 +152,7 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
         app.api.blocked = on
         app.playlistSync.schedule()
         if (on) {
+            app.lounge.reset()
             setOffline(true)
             app.api.http.dispatcher.cancelAll()
             enterOffline()
@@ -172,9 +175,16 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
                 if (session != null && !app.api.blocked && (session.url.host !in setOf("localhost","127.0.0.1") || app.api.routes?.configured == true || app.listening.pending(session))) {
                     val lost = try { !reachable(session) } catch (_: HttpError) { true }
                     if (app.session === session) {
+                        val recovered = !lost && disconnected.value && !app.api.blocked
                         val entering = lost && !disconnected.value
                         setOffline(lost)
                         if (entering) enterOffline()
+                        if (recovered) {
+                            tabs.remove(Tab.LIBRARY)
+                            if (state.value.kind == "offline" && state.value.group < 0)
+                                show(fresh(Tab.LIBRARY).copy(kind = "overview"))
+                            else if (state.value.error != null) refresh()
+                        }
                     }
                 }
             }
@@ -214,6 +224,7 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
         super.onCleared()
     }
     private fun clearNavigation() {
+        indexing?.cancel()
         probe?.cancel()
         batch?.cancel()
         center.clear()
@@ -228,11 +239,12 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
         listArt.clear()
         favoriteChanges.value = emptyMap()
         sent.value = emptySet()
+        waiting.value = emptySet()
         sending.value = emptySet()
     }
 
     init {
-        app.playlistSync.foregroundBusy = { batch?.isActive == true || downloads.isNotEmpty() || state.value.session == null }
+        app.playlistSync.foregroundBusy = { indexing?.isActive == true || batch?.isActive == true || downloads.isNotEmpty() || state.value.session == null }
         viewModelScope.launch {
             app.playlistSync.changed.collect { revision ->
                 val owner = app.session
@@ -248,30 +260,38 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
             app.playbackSource.networkChecks.collect { checkNetwork() }
         }
         viewModelScope.launch {
+            var ticks = 0
             while (true) {
-                delay(45000)
+                delay(15000L)
+                if (!disconnected.value && ++ticks % 3 != 0) continue
                 val owner = app.session ?: continue
                 if (!app.api.blocked && (disconnected.value || app.api.routes?.configured == true ||
                     app.playbackSource.streaming || app.listening.pending(owner))) checkNetwork()
             }
         }
         perform(Screen()) {
-            val session = app.session ?: withContext(Dispatchers.IO) { store.read() }
+            val session = try { app.session ?: withContext(Dispatchers.IO) { store.read() } }
+                finally { restoring.value = false }
             if (session == null) {
                 // A missing session must not leave the sign-in screen locked offline.
                 if (app.api.blocked) offlineMode(false)
                 state.value = Screen()
             } else {
                 app.session = session
-                WidgetState.render(app)
-                try { Offline(app.noBackupFilesDir,session,app).migrate { i,total ->
-                    progress.value=tr("Movendo músicas","Moving music")+" · $i/$total"
-                } }
-                catch (e: CancellationException) { throw e }
-                catch (_: Exception) { notices.trySend(tr("Não foi possível mover todas as músicas para a pasta escolhida.", "Some songs could not move to the selected folder.")) }
-                finally { progress.value="" }
-                updateGroups(session)
                 state.value = Screen(session = session, busy = true, kind = "overview")
+                indexing = viewModelScope.launch {
+                    try {
+                        while (app.playlistSync.busy) delay(250)
+                        WidgetState.render(app)
+                        Offline(app.noBackupFilesDir,session,app).migrate { i,total ->
+                            progress.value = tr("Movendo músicas","Moving music")+" · $i/$total"
+                        }
+                        updateGroups(session)
+                    } catch (e: CancellationException) { throw e }
+                    catch (_: Exception) {
+                        notices.trySend(tr("Não foi possível atualizar todos os arquivos.", "Some files could not be updated."))
+                    } finally { progress.value = "" }
+                }
                 setOffline(!reachable(session))
                 if (disconnected.value) {
                     state.value = Screen(session = session, kind = "offline")
@@ -627,14 +647,38 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    val waiting = MutableStateFlow<Set<String>>(emptySet())
+
+    suspend fun refreshRequests(owner: Session) {
+        val before = waiting.value
+        val active = mutableSetOf<String>()
+        var offset = 0
+        try {
+            do {
+                val page = app.api.activity(owner,Feed.QUEUE,offset,false)
+                page.rows.filter { it.status in activeRequests }.forEach { active += requestKey(it.title,it.artist) }
+                offset += PAGE
+            } while (page.hasNext && offset < page.total)
+            if (app.session === owner) waiting.value = active + (waiting.value - before)
+        } catch (e: CancellationException) { throw e }
+        catch (_: Exception) { /* Keep successful submissions if the activity feed is unavailable. */ }
+    }
+
+    private fun markQueued(owner: Session, row: PlaylistEntry, response: org.json.JSONObject) {
+        if (app.session === owner && (response.optBoolean("success") || response.optBoolean("reused") ||
+            response.optBoolean("alreadyOwned"))) waiting.value += row.requestKey
+    }
+
     fun requestMissing(page:Screen) = submit("collection-request") { session ->
         var queued=0
         var existing=0
         var failed=0
         for(row in page.missingTracks()) {
             if(app.session!==session) return@submit null
+            if (row.queued || row.requestKey in waiting.value || row.requestKey in sending.value) continue
             try {
                 val result=app.api.requestOne(session,row,page.parent?.title.orEmpty(),if(page.parent!=null) row.id.toLongOrNull() else null)
+                markQueued(session,row,result)
                 when {
                     result.optBoolean("alreadyOwned") || result.optBoolean("reused") -> existing++
                     result.optBoolean("success") -> queued++
@@ -649,8 +693,10 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
         tr("$queued solicitadas · $existing existentes · $failed falhas","$queued requested · $existing existing · $failed failed")
     }
 
-    fun requestSong(row:PlaylistEntry,album:String,trackId:Long?) = submit("request:"+row.id) { session ->
+    fun requestSong(row:PlaylistEntry,album:String,trackId:Long?) = submit(row.requestKey) { session ->
+        if (row.queued || row.requestKey in waiting.value || "collection-request" in sending.value) return@submit null
         val response=app.api.requestOne(session,row,album,trackId)
+        markQueued(session,row,response)
         when {
             response.optBoolean("alreadyOwned") -> tr("Já está na biblioteca.","Already in your library.")
             response.optBoolean("reused") -> tr("Já está na fila.","Already queued.")

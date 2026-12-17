@@ -80,7 +80,7 @@ internal class Updates(context: Context) {
         try {
             val file = withContext(Dispatchers.IO) {
                 if (versionKey(tag) == null) throw IOException()
-                val url = "$PROJECT/releases/download/$tag/app-release.apk"
+                val url = "$PROJECT/releases/download/$tag/Aurral-Android-$tag.apk"
                 val client = github.newBuilder().followRedirects(true).followSslRedirects(false)
                     .callTimeout(5, TimeUnit.MINUTES).build()
                 val dir = File(appContext.cacheDir, "updates").apply { mkdirs() }

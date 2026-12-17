@@ -25,6 +25,8 @@ class Aurral : Application() {
     internal val streaming by lazy { getSharedPreferences("streaming",0) }
     internal val playbackSource = PlaybackSource(this)
     val api = AurralApi()
+    internal val lounge by lazy { Lounge(this) }
+    internal val center = DownloadCenter()
     internal val playlistSync by lazy { PlaylistSync(this) }
     internal val listening = ListeningSync(this)
     internal val downloaded = kotlinx.coroutines.flow.MutableStateFlow<Map<String,java.io.File>>(emptyMap())
@@ -35,6 +37,8 @@ class Aurral : Application() {
     @Volatile var session: Session? = null
         set(value) {
             if (field === value) return
+            lounge.reset()
+            center.clear()
             downloaded.value = emptyMap()
             playlistAliases.clear()
             field = value

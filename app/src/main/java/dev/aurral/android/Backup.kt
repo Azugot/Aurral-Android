@@ -23,7 +23,7 @@ private val storesToCopy = mapOf(
     "appearance" to setOf("dark","english","style","minimal","visualizer","alphabetical","grid","shelves","sort","oled","syncColor","accent","base"),
     "streaming" to setOf("localFirst","wifi","mobile","offline"),
     "playback" to setOf("allowJumpy","nocapella","nostrumental","autoplay"),
-    "storage" to setOf("parallel","waiting","compact","kbps","syncMobile","syncReserve"),
+    "storage" to setOf("parallel","waiting","compact","kbps","syncMobile","syncReserve","syncHours"),
     "updates" to setOf("automatic","autoInstall"),
     "discover" to setOf("layout"),
     "access" to setOf("queue"),
@@ -38,6 +38,7 @@ private fun validSetting(key: String, value: Any): Boolean = when (key) {
     "style" -> value is String && PlayerStyle.entries.any { it.name == value }
     "wifi","mobile" -> value is Int && value in streamRates
     "kbps" -> value is Int && value in downloadRates
+    "syncHours" -> value is Int && value in syncIntervals
     "syncReserve" -> value is Int && value in 128..4096
     "waiting" -> value is Int && value in 1..16
     "accent","base" -> value is Int && value in 0..7

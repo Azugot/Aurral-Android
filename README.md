@@ -57,6 +57,10 @@ Screenshots of the Android app in English, using a sample library. The app also 
 
 ### Listen and control playback
 
+- **Lounge** lets you host a listening session from the queue while playing on this phone. Start a Lounge, copy the invitation when the server provides one, allow listeners to add tracks, or end the room. Requires an Aurral server with Lounge and WebSocket support.
+- **Pending requests** show a clock beside unavailable tracks. Individual and bulk actions skip requests already in progress.
+
+
 - **Mini player and Now Playing** show artwork, download status and playback controls. Swipe left or right to skip tracks, or tap the artwork or title to expand it. In Now Playing, like a track, add it to a playlist or open Track details to see the current source and available audio format, bitrate and sample rate. Tap the song title to open its release, or tap the artist name to open their page. If several artists are credited, choose one from the artist picker.
 - **Queue and radio** let you play a track next, append it, jump to it, drag upcoming tracks to reorder them, or clear the upcoming queue. Reordering a shuffled queue keeps the displayed order and turns off shuffle. Use shuffle, repeat, autoplay or track radio to keep listening.
 - **Jumpy Shuffle** is optional. Enable **More → Settings → Quality of life (QOL) → Allow Jumpy Shuffle**, turn on repeat and tap Shuffle five times in the expanded Android player. Each advance draws from the whole queue, so the current song can play again. Tap Jumpy, turn off repeat or disable the setting to leave this mode.
@@ -91,7 +95,7 @@ Open **More → Settings** to manage appearance, streaming quality, offline list
 
 ### Keep a playlist downloaded
 
-Enable **Keep downloaded** on a playlist. Android schedules an initial sync and checks roughly every six hours, subject to power and network constraints. Use **Settings → Offline listening** to request a sync, allow mobile data or change the free-space reserve (512 MB by default). By default sync requires unmetered Wi-Fi. It uses your download quality, reuses matching copies and leaves existing audio in place when tracks leave a playlist or you disable sync.
+Open the playlist menu and choose **Sync now** for a single refresh or **Keep downloaded** for recurring downloads. Track progress in **More → Download manager**. Android checks roughly every six hours by default. Choose 1, 3, 6, 12 or 24 hours in Offline listening. Power and network constraints can delay a check. Use **Settings → Offline listening** to request a sync, allow mobile data or change the free-space reserve (512 MB by default). By default sync requires unmetered Wi-Fi. It uses your download quality, reuses matching copies and leaves existing audio in place when tracks leave a playlist or you disable sync.
 
 ### Find music already on your phone
 

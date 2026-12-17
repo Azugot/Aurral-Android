@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
+internal val syncIntervals = listOf(1, 3, 6, 12, 24)
 private const val PERIODIC = 1901
 private const val IMMEDIATE = 1902
 
@@ -34,10 +35,15 @@ internal class PlaylistSync(private val app: Aurral) {
     var reserve by mutableIntStateOf(settings.getInt("syncReserve",512).coerceIn(128,4096))
         private set
 
-    fun configure(allowMobile: Boolean, freeMb: Int) {
+    var hours by mutableIntStateOf(settings.getInt("syncHours",6).takeIf { it in syncIntervals } ?: 6)
+        private set
+
+    fun configure(allowMobile: Boolean, freeMb: Int, interval: Int = hours) {
+        require(interval in syncIntervals)
+        hours = interval
         mobile = allowMobile
         reserve = freeMb.coerceIn(128,4096)
-        settings.edit().putBoolean("syncMobile",mobile).putInt("syncReserve",reserve).apply()
+        settings.edit().putBoolean("syncMobile",mobile).putInt("syncReserve",reserve).putInt("syncHours",hours).apply()
         schedule()
     }
 
@@ -75,7 +81,7 @@ internal class PlaylistSync(private val app: Aurral) {
         fun builder(id: Int) = JobInfo.Builder(id,ComponentName(app,PlaylistSyncService::class.java))
             .setRequiredNetworkType(if (mobile) JobInfo.NETWORK_TYPE_ANY else JobInfo.NETWORK_TYPE_UNMETERED)
             .setRequiresStorageNotLow(true)
-        jobs.schedule(builder(PERIODIC).setPeriodic(TimeUnit.HOURS.toMillis(6)).setPersisted(true).build())
+        jobs.schedule(builder(PERIODIC).setPeriodic(TimeUnit.HOURS.toMillis(hours.toLong())).setPersisted(true).build())
         jobs.schedule(builder(IMMEDIATE).setMinimumLatency(1000L).build())
     }
 
@@ -88,39 +94,74 @@ internal class PlaylistSync(private val app: Aurral) {
 
     // All writers enter on the main thread. Manual downloads and automatic jobs
     // share the same exclusion rule, including when Android wakes a cold process.
-    suspend fun sync(owner: Session): Boolean {
+    private val manualScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    fun request(owner: Session, list: MusicList) {
+        manualScope.launch {
+            val result = when {
+                busy || foregroundBusy?.invoke() == true -> tr("Já existe uma operação em andamento.","Another operation is in progress.")
+                !permitted(owner) -> tr("Confira a conexão, o modo offline e o espaço livre.","Check your network, offline mode and free space.")
+                else -> try {
+                    if (sync(owner,list)) tr("Playlist sincronizada.","Playlist synced.")
+                    else tr("Sincronização incompleta.","Sync incomplete.")
+                } catch (e: CancellationException) { throw e }
+                catch (e: Exception) { message(e) }
+            }
+            if (app.session === owner) android.widget.Toast.makeText(app,result,android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
+
+    suspend fun sync(owner: Session, single: MusicList? = null): Boolean {
         if (busy || foregroundBusy?.invoke() == true || !permitted(owner)) return false
         running = currentCoroutineContext().job
         var complete = true
         try {
             if (app.api.routes?.verify() != true) return false
+            val center = app.center
+            center.clear()
+            center.fromSync = true
             val files = Offline(app.noBackupFilesDir,owner,app)
-            for ((key,name) in selected.value) {
+            val targets = single?.let { mapOf(digest("list:" + it.id) to it.name) } ?: selected.value
+            for ((key,name) in targets) {
                 if (!permitted(owner)) return false
-                val data = selections(owner).getString(key,null)?.let(::JSONObject) ?: continue
-                val list = MusicList(data.getString("id"),name,data.getBoolean("flow"),null,false,
-                    data.getBoolean("history"),browse=data.getString("browse"))
+                val list = single ?: selections(owner).getString(key,null)?.let {
+                    val data = JSONObject(it)
+                    MusicList(data.getString("id"),name,data.getBoolean("flow"),null,false,
+                        data.getBoolean("history"),browse=data.getString("browse"))
+                } ?: continue
+                fun removed() = single == null && key !in selected.value
                 try {
                     progress.value = tr("Sincronizando","Syncing") + " · " + name
                     val contents = app.api.contents(owner,list)
-                    if (key !in selected.value) continue
+                    if (removed()) continue
                     val missing = withContext(Dispatchers.IO) {
                         files.rememberCollection(Screen(mix=list,tracks=contents.playable,entries=contents.entries))
                         files.planGroup("list:" + list.id,name,contents.playable)
                     }
+                    center.existing.intValue += (contents.playable.distinctBy { it.key }.size - missing.size).coerceAtLeast(0)
+                    missing.forEach { center.set(it,Stage.Pending) }
                     val rate = settings.getInt("kbps",96).takeIf { settings.getBoolean("compact",false) && it in downloadRates }
                     for ((index,song) in missing.withIndex()) {
-                        if (key !in selected.value) break
+                        if (removed()) break
                         if (!permitted(owner)) return false
                         progress.value = "$name · ${index+1}/${missing.size} · ${song.title}"
                         var checkAt = 0L
-                        files.download(app.api,owner,song,rate,checkpoint={
-                            val now = android.os.SystemClock.elapsedRealtime()
-                            if (now >= checkAt) {
-                                checkAt = now + 500
-                                if (key !in selected.value || !permitted(owner)) throw java.io.IOException()
+                        try {
+                            center.save(files,app,owner,song,rate) {
+                                val now = android.os.SystemClock.elapsedRealtime()
+                                if (now >= checkAt) {
+                                    checkAt = now + 500
+                                    if (removed() || !permitted(owner)) throw java.io.IOException()
+                                }
                             }
-                        })
+                            center.set(song,Stage.Done)
+                        } catch (e: CancellationException) { throw e }
+                        catch (_: Exception) {
+                            if (removed()) break
+                            center.set(song,Stage.Failed)
+                            complete = false
+                            continue
+                        }
                         if (owner !== app.session) return false
                         app.downloaded.value += files.index(listOf(song))
                         app.api.assets?.pin(song)
@@ -130,6 +171,7 @@ internal class PlaylistSync(private val app: Aurral) {
             }
             return complete
         } finally {
+            if (app.session === owner) app.center.finish()
             progress.value = ""
             running = null
             changed.value++
@@ -173,12 +215,32 @@ class PlaylistSyncService : JobService() {
 internal fun SyncSettings(sync: PlaylistSync, owner: Session) {
     val selected by sync.selected.collectAsState()
     Text(tr("Playlists offline","Offline playlists"),style=MaterialTheme.typography.titleMedium)
+    var expanded by remember { mutableStateOf(false) }
+    ListItem(headlineContent = { Text(tr("Frequência de sincronização","Sync frequency")) },
+        supportingContent = { Text(tr("O Android pode adiar a sincronização para economizar bateria.",
+            "Android may defer sync to save battery.")) },
+        trailingContent = {
+            Box {
+                OutlinedButton({ expanded = true }) { Text("${sync.hours} h ▾") }
+                DropdownMenu(expanded,{ expanded = false }) {
+                    syncIntervals.forEach { h ->
+                        DropdownMenuItem(text = { Text("$h h") },onClick = {
+                            expanded = false
+                            sync.configure(sync.mobile,sync.reserve,h)
+                        })
+                    }
+                }
+            }
+        })
     ListItem(headlineContent={ Text(tr("Permitir dados móveis","Allow mobile data")) },
-        supportingContent={ Text(tr("Atualizar a cada 6 horas, conforme permitido pelo Android.",
-            "Refresh every 6 hours, subject to Android scheduling.")) },
+        supportingContent={ Text(tr("Desative para baixar apenas em Wi-Fi sem franquia.",
+            "Turn off to download only on unmetered Wi-Fi.")) },
         trailingContent={ Switch(sync.mobile,{ sync.configure(it,sync.reserve) }) })
     var free by remember { mutableFloatStateOf(sync.reserve.toFloat()) }
     Text(tr("Espaço livre mínimo","Minimum free space") + " · ${free.toInt()} MB")
+    Text(tr("Os downloads automáticos pausam quando o espaço livre no aparelho chega a esse limite.",
+        "Automatic downloads pause when free device storage reaches this limit."),
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Slider(free,{ free=it },valueRange=128f..4096f,steps=30,
         onValueChangeFinished={ sync.configure(sync.mobile,free.toInt()) })
     if (selected.isEmpty()) Text(tr("Ative “Manter baixada” na playlist desejada.",

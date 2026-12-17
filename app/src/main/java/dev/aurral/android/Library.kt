@@ -32,6 +32,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.media3.common.Player
 import kotlinx.coroutines.launch
 
@@ -51,6 +52,18 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
     val forced by model.manualOffline.collectAsStateWithLifecycle()
     val disconnected by model.disconnected.collectAsStateWithLifecycle()
     val pending by model.pending.collectAsStateWithLifecycle()
+    val waiting by model.waiting.collectAsStateWithLifecycle()
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(screen.entries,disconnected,session,lifecycle) {
+        if (!disconnected && screen.entries.any { !it.ready }) {
+            lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+                while (true) {
+                    model.refreshRequests(session)
+                    kotlinx.coroutines.delay(30000)
+                }
+            }
+        }
+    }
     val requested by model.requested.collectAsStateWithLifecycle()
     val notices = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -135,7 +148,6 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
     val enqueue: (Track, Boolean) -> Unit = { track, next -> queueTracks(listOf(track), next) }
     val app = context.applicationContext as Aurral
     val sync = app.playlistSync
-    val keeping by sync.selected.collectAsStateWithLifecycle()
     val syncing by sync.progress.collectAsStateWithLifecycle()
     val startRadio: (Track) -> Unit = { song ->
         if (route.selected) route.submit?.invoke(org.json.JSONObject().put("type", "start_radio")
@@ -160,11 +172,6 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
                 leadingIcon = { if (ready) Icon(Icons.Default.CheckCircle,tr("Remover download", "Remove download"),tint = Color(0xFF35BF75))
                     else Icon(painterResource(R.drawable.ic_download),null) },
                 enabled = batch.isEmpty() && pending.none { it.startsWith("save:") } && (ready || !disconnected))
-            screen.mix?.let { playlist ->
-                FilterChip(id in keeping, {
-                    if (id in keeping) sync.forget(session,id) else sync.keep(session,playlist)
-                }, { Text(tr("Manter baixada","Keep downloaded")) },Modifier.padding(start=8.dp))
-            }
             if (!ready && id in saved) TextButton({ model.deleteGroup(id) },enabled = batch.isEmpty()) { Text(tr("Remover", "Remove")) }
         }
     }
@@ -446,10 +453,12 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
                                             }
                                             if (!disconnected && !offline && row.artist.isNotBlank()) {
                                                 var confirmSong by remember(row) { mutableStateOf(false) }
-                                                IconButton({confirmSong=true},enabled="request:"+row.id !in pending) {
-                                                    Icon(Icons.Default.Add,tr("Solicitar faixa","Request song"))
+                                                val queued = row.queued || row.requestKey in waiting || row.requestKey in pending
+                                                IconButton({confirmSong=true},enabled=!queued && "collection-request" !in pending) {
+                                                    if (queued) Icon(painterResource(R.drawable.ic_clock),tr("Já solicitada","Already requested"),Modifier.size(18.dp))
+                                                    else Icon(Icons.Default.Add,tr("Solicitar faixa","Request song"))
                                                 }
-                                                if(confirmSong) AlertDialog({confirmSong=false},title={Text(tr("Solicitar faixa","Request song"))},
+                                                if(confirmSong && !queued) AlertDialog({confirmSong=false},title={Text(tr("Solicitar faixa","Request song"))},
                                                     text={Text(row.title+" · "+row.artist)},confirmButton={TextButton({
                                                         confirmSong=false
                                                         model.requestSong(row,screen.parent?.title.orEmpty(),if(screen.parent!=null) row.id.toLongOrNull() else null)
@@ -672,7 +681,7 @@ private fun SongRow(track: Track, enabled: Boolean, active: Boolean, pending: Bo
     var menu by remember { mutableStateOf(false) }
     val options = @Composable {
         Box {
-            IconButton({ menu = true }, enabled = enabled) { Icon(Icons.Default.MoreVert, tr("Opções de ${track.title}", "Options for ${track.title}")) }
+            IconButton({ menu = true }, enabled = enabled) { Icon(Icons.Default.MoreVert, tr("Opções de ${track.title}", "Options for ${track.title}"), Modifier.size(18.dp)) }
             if (menu) TrackActions(track, saved, saving, { menu = false }, enqueue, add, offline)
         }
     }

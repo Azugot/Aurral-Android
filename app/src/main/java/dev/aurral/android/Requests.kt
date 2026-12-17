@@ -7,6 +7,10 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.ui.unit.dp
 import org.json.JSONObject
 
+internal val activeRequests = setOf("pending","queued","blocked","processing","downloading")
+internal fun requestKey(title: String, artist: String) = "request:" + musicKey(title) + "|" + musicKey(artist)
+internal val PlaylistEntry.requestKey get() = requestKey(title,artist)
+
 private fun String.normalized() = lowercase().filter { it.isLetterOrDigit() }.ifBlank { trim() }
 
 internal suspend fun AurralApi.completeAlbum(session:Session, page:Screen):Screen {
@@ -39,12 +43,13 @@ internal fun Screen.missingTracks():List<PlaylistEntry> {
 
 @Composable
 internal fun RequestCollection(page:Screen,model:LibraryModel) {
-    val missing=remember(page.entries) {page.missingTracks()}
+    val waiting by model.waiting.collectAsState()
+    val missing=remember(page.entries,waiting) { page.missingTracks().filterNot { it.queued || it.requestKey in waiting } }
     if(missing.isEmpty()) return
     var confirm by remember { mutableStateOf(false) }
     val pending by model.pending.collectAsState()
     val label=tr("Solicitar faixas ausentes","Request missing tracks")
-    OutlinedButton({confirm=true},Modifier.padding(horizontal=16.dp),enabled="collection-request" !in pending) {
+    OutlinedButton({confirm=true},Modifier.padding(horizontal=16.dp),enabled="collection-request" !in pending && pending.none { it.startsWith("request:") }) {
         Text("$label · ${missing.size}")
     }
     if(confirm) AlertDialog({confirm=false},title={Text(page.mix?.name ?: page.parent?.title.orEmpty())},

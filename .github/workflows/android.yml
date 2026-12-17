@@ -44,7 +44,10 @@ jobs:
           AURRAL_KEYSTORE_PASSWORD: ${{ secrets.AURRAL_KEYSTORE_PASSWORD }}
           AURRAL_KEY_ALIAS: ${{ secrets.AURRAL_KEY_ALIAS }}
           AURRAL_KEY_PASSWORD: ${{ secrets.AURRAL_KEY_PASSWORD }}
-        run: ./gradlew --no-daemon assembleRelease
+        run: |
+          set -euo pipefail
+          ./gradlew --no-daemon assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk "Aurral-Android-${GITHUB_REF_NAME}.apk"
       - name: Build debug APK
         if: ${{ !startsWith(github.ref, 'refs/tags/v') || env.RELEASE_SIGNING_CONFIGURED != 'true' }}
         run: ./gradlew --no-daemon assembleDebug
@@ -53,7 +56,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: aurral-android-release-apk
-          path: app/build/outputs/apk/release/app-release.apk
+          path: Aurral-Android-${{ github.ref_name }}.apk
           if-no-files-found: error
           retention-days: 30
       - name: Upload debug APK
@@ -77,7 +80,10 @@ jobs:
           release_flags=()
           if [[ "$GITHUB_REF_NAME" == *-* ]]; then release_flags+=(--prerelease); fi
           if [[ "$SIGNING_CONFIGURED" == "true" ]]; then
-            gh release create "$GITHUB_REF_NAME" app/build/outputs/apk/release/app-release.apk "Aurral-Android-${GITHUB_REF_NAME}-source.zip" --title "Aurral Android ${GITHUB_REF_NAME}" --generate-notes "${release_flags[@]}"
+            # The 0.19.0 updater only recognizes the original asset name.
+            compatibility=()
+            if [[ "$GITHUB_REF_NAME" == v0.19.1-dev ]]; then compatibility+=(app/build/outputs/apk/release/app-release.apk); fi
+            gh release create "$GITHUB_REF_NAME" "Aurral-Android-${GITHUB_REF_NAME}.apk" "${compatibility[@]}" "Aurral-Android-${GITHUB_REF_NAME}-source.zip" --title "Aurral Android ${GITHUB_REF_NAME}" --generate-notes "${release_flags[@]}"
           else
             echo "Release signing secrets are not configured. Publishing source only; a debug APK is available as a workflow artifact."
             gh release create "$GITHUB_REF_NAME" "Aurral-Android-${GITHUB_REF_NAME}-source.zip" --title "Aurral Android ${GITHUB_REF_NAME}" --notes "This source release fixes screenshot capture and configures GitHub Actions release signing. To publish an installable signed APK, configure AURRAL_KEYSTORE_BASE64, AURRAL_KEYSTORE_PASSWORD, AURRAL_KEY_ALIAS and AURRAL_KEY_PASSWORD in repository Actions secrets, then create a new version tag. The debug APK is available as a workflow artifact and cannot update a release-signed install." "${release_flags[@]}"

@@ -155,6 +155,7 @@ internal fun PlaylistActions(list: MusicList, session: Session, online: Boolean,
             val path = if (list.flow) "flows/" else "library/playlists/"
             context.shareText(list.name + "\n" + session.url.resolve(path)!!.withId(list.id))
         }
+        PlaylistDownloadActions(list,session,dismiss)
         if (online && list.flow) Action(R.drawable.ic_tune,tr("Editar flow","Edit flow"),true) { dismiss();edit(EditSection.MANAGE) }
         if (online && !list.flow && list.browse.isEmpty()) {
             fun open(section: EditSection) { dismiss(); edit(section) }
@@ -194,4 +195,24 @@ internal fun AppNavigation(tab: Tab, profile: Boolean, select: (Tab) -> Unit, mo
             }
         }
     }
+}
+
+@Composable
+internal fun PlaylistDownloadActions(list: MusicList, session: Session, dismiss: () -> Unit) {
+    val context = LocalContext.current
+    val sync = (context.applicationContext as Aurral).playlistSync
+    val selected by sync.selected.collectAsState()
+    val key = digest("list:" + list.id)
+    ActionDivider()
+    Row(Modifier.fillMaxWidth().padding(horizontal = 21.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Icon(painterResource(R.drawable.ic_download),null,Modifier.size(18.dp))
+        Text(tr("Manter baixada","Keep downloaded"),Modifier.weight(1f))
+        Switch(key in selected, { if (it) sync.keep(session,list) else sync.forget(session,key) })
+    }
+    Action(R.drawable.ic_clock,tr("Sincronizar agora","Sync now")) {
+        dismiss()
+        sync.request(session,list)
+    }
+    ActionDivider()
 }

@@ -30,7 +30,9 @@ internal class DownloadCenter {
     val rows = mutableStateMapOf<String,Pair<Track,Stage>>()
     val existing = mutableIntStateOf(0)
 
+    var fromSync = false
     fun clear() {
+        fromSync = false
         rows.clear()
         existing.intValue = 0
         paused.value = false
@@ -47,7 +49,7 @@ internal class DownloadCenter {
         if (paused.value) paused.first { !it }
     }
 
-    suspend fun save(files: Offline, app: Aurral, session: Session, song: Track, kbps: Int?) {
+    suspend fun save(files: Offline, app: Aurral, session: Session, song: Track, kbps: Int?, guard: suspend () -> Unit = {}) {
         suspend fun report(stage: Stage) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
             set(song,stage)
         }
@@ -55,8 +57,9 @@ internal class DownloadCenter {
         network.lock(owner)
         try {
             checkpoint()
+            guard()
             report(Stage.Fetch)
-            files.download(app.api, session, song, kbps, checkpoint=::checkpoint) {
+            files.download(app.api, session, song, kbps, checkpoint={ checkpoint(); guard() }) {
                 if (kbps != null) {
                     report(Stage.Waiting)
                     if (app.getSharedPreferences("storage",0).getBoolean("parallel",true)) network.unlock(owner)

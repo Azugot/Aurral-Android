@@ -88,7 +88,8 @@ class MainActivity : ComponentActivity() {
                 UpdateNotice(updates)
                 Surface(Modifier.fillMaxSize()) {
                     Box(Modifier.safeDrawingPadding().imePadding(), contentAlignment = Alignment.Center) {
-                        if (screen.session == null) Login(screen, model)
+                        if (model.restoring.collectAsState().value) CircularProgressIndicator()
+                        else if (screen.session == null) Login(screen, model)
                         else Library(screen, model, rememberPlayer()) {
                             dark = !dark
                             prefs.edit().putBoolean("dark",dark).apply()
@@ -152,15 +153,12 @@ private fun Login(screen: Screen, model: LibraryModel) {
         Modifier.widthIn(max = 460.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(26.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Image(painterResource(R.drawable.wave), null)
-            Spacer(Modifier.width(12.dp))
-            Text("Aurral", Modifier.weight(1f), fontWeight = FontWeight.Bold, fontSize = 26.sp)
-            LanguagePicker()
-        }
-        Spacer(Modifier.height(18.dp))
+        Box(Modifier.align(Alignment.End)) { LanguagePicker() }
+        Image(painterResource(R.drawable.aurral), null, Modifier.size(88.dp).align(Alignment.CenterHorizontally))
+        Text("Aurral", Modifier.align(Alignment.CenterHorizontally), fontWeight = FontWeight.Bold, fontSize = 30.sp)
+        Spacer(Modifier.height(12.dp))
         Text(if (server == null) tr("Conecte seu servidor", "Connect your server") else tr("Entre na sua conta", "Sign in"),
-            style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
+            style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         if (server == null) {
             Text(tr("Use o domínio HTTPS ou um IP privado com http:// e a porta do Aurral.", "Use an HTTPS domain or a private IP with http:// and the Aurral port."),
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
