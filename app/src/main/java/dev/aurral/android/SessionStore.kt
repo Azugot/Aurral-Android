@@ -18,6 +18,7 @@ class Aurral : Application() {
         english = getSharedPreferences("appearance", 0).getBoolean("english", false)
     }
 
+    internal val filters by lazy { QueueFilters(this) }
     internal val jumpy by lazy { JumpyShuffle(this) }
     internal val updates by lazy { Updates(this) }
     val api = AurralApi()

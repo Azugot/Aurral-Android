@@ -43,6 +43,7 @@ class PlaybackService : MediaSessionService() {
         val app = application as Aurral
         val player = app.audioPlayer()
         app.radio = RadioEngine(app,player)
+        app.filters.attach(player)
         artwork = SessionArt(app, player).also { player.addListener(it) }
         journal = PlaybackJournal(app, player)
         mediaSession = MediaSession.Builder(this, app.jumpy.attach(player)).build()
@@ -53,6 +54,7 @@ class PlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         (application as Aurral).apply { radio?.close(); radio = null }
+        (application as Aurral).filters.attach(null)
         (application as Aurral).jumpy.detach()
         journal?.close()
         artwork?.close()

@@ -44,12 +44,12 @@ internal fun LanguagePicker() {
     }
 }
 
-private enum class Category { HOME, PLAYBACK, STREAM, OFFLINE, SERVER, ACCOUNT, ABOUT }
+private enum class Category { HOME, QOL, STREAM, OFFLINE, SERVER, ACCOUNT, ABOUT }
 
 @Composable
 private fun categoryTitle(page: Category) = when (page) {
     Category.HOME -> tr("Configurações", "Settings")
-    Category.PLAYBACK -> tr("Reprodução","Playback")
+    Category.QOL -> tr("Qualidade de vida","Quality of life (QOL)")
     Category.STREAM -> tr("Qualidade do streaming", "Streaming quality")
     Category.OFFLINE -> tr("Ouvir offline", "Offline listening")
     Category.SERVER -> tr("Servidor", "Server")
@@ -128,8 +128,8 @@ internal fun AppSettings(session: Session, disconnected: Boolean, receive: Boole
                                     Column {
                                         CategoryRow(R.drawable.ic_tune, tr("Personalização", "Appearance"),
                                             tr("Tema, cores e player", "Theme, colors and player"), appearance)
-                                        CategoryRow(R.drawable.ic_shuffle, categoryTitle(Category.PLAYBACK),
-                                            "Jumpy Shuffle") { page = Category.PLAYBACK }
+                                        CategoryRow(R.drawable.ic_shuffle, categoryTitle(Category.QOL),
+                                            "Jumpy Shuffle, Nocapella, Nostrumental") { page = Category.QOL }
                                         CategoryRow(R.drawable.ic_volume, categoryTitle(Category.STREAM),
                                             "Wi-Fi · ${qualityText(wifi)}   /   ${tr("Móvel","Mobile")} · ${qualityText(mobile)}") { page = Category.STREAM }
                                         CategoryRow(R.drawable.ic_download, categoryTitle(Category.OFFLINE),
@@ -146,12 +146,23 @@ internal fun AppSettings(session: Session, disconnected: Boolean, receive: Boole
                                 ListItem(headlineContent = { Text(tr("Idioma","Language")) }, trailingContent = { LanguagePicker() })
 
                             }
-                            Category.PLAYBACK -> {
+                            Category.QOL -> {
                                 val jumpy = (context.applicationContext as Aurral).jumpy
                                 ListItem(headlineContent = { Text(tr("Permitir Jumpy Shuffle","Allow Jumpy Shuffle")) },
                                     trailingContent = { Switch(jumpy.allowed,jumpy::allow) })
                                 Text(tr("Ligue a repetição e toque cinco vezes no botão aleatório do player. Cada avanço sorteia uma faixa da fila inteira, inclusive a atual. Para sair, desligue a repetição ou toque em Jumpy.",
                                     "Turn on repeat and tap Shuffle five times in the player. Each advance picks from the entire queue, including the current track. Turn off repeat or tap Jumpy to exit."),
+                                    Modifier.padding(horizontal=16.dp))
+                                val filters = (context.applicationContext as Aurral).filters
+                                HorizontalDivider(Modifier.padding(vertical=12.dp))
+                                ListItem(headlineContent = { Text("Nocapella") },
+                                    supportingContent = { Text(tr("Filtrar versões a cappella","Filter a cappella versions")) },
+                                    trailingContent = { Switch(filters.nocapella,{ filters.configure(it,filters.nostrumental) }) })
+                                ListItem(headlineContent = { Text("Nostrumental") },
+                                    supportingContent = { Text(tr("Filtrar versões instrumentais","Filter instrumental versions")) },
+                                    trailingContent = { Switch(filters.nostrumental,{ filters.configure(filters.nocapella,it) }) })
+                                Text(tr("Na fila deste aparelho, troca versões identificadas no título pela original do mesmo artista. Sem original, remove a versão só da fila. Offline, busca apenas nos downloads.",
+                                    "Replaces labeled versions in this device’s queue with the original by the same artist. If missing, removes the version from the queue only. Offline, only downloads are searched."),
                                     Modifier.padding(horizontal=16.dp))
                             }
                             Category.STREAM -> {

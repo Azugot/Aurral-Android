@@ -532,6 +532,27 @@ class BrowseUiTest {
         ui.runOnIdle { assertEquals("Remota",player.currentMediaItem!!.song().title) }
         ui.runOnIdle { assertEquals(true,player.playWhenReady) }
     }
+    @Test fun filtersScanCurrentQueueAndNewAdditions() {
+        val app = RuntimeEnvironment.getApplication() as Aurral
+        val base = app.session!!.url
+        val original = Track(88,2,"Moon","Lua")
+        ui.runOnIdle {
+            app.filters.attach(player)
+            player.setMediaItems(listOf(original.media(base),original.copy(id=89,title="Moon (Instrumental)").media(base)))
+            app.filters.configure(false,true)
+        }
+        ui.waitUntil(5000) { org.robolectric.shadows.ShadowLooper.idleMainLooper(150,java.util.concurrent.TimeUnit.MILLISECONDS); player.getMediaItemAt(1).mediaId == "88" }
+        ui.runOnIdle {
+            app.api.assets!!.offline = true
+            player.addMediaItem(original.copy(id=90,title="Moon - Instrumental").media(base))
+        }
+        ui.waitUntil(5000) { org.robolectric.shadows.ShadowLooper.idleMainLooper(150,java.util.concurrent.TimeUnit.MILLISECONDS); player.mediaItemCount == 2 }
+        ui.runOnIdle {
+            app.filters.configure(false,false)
+            app.filters.attach(null)
+        }
+    }
+
     @Test fun jumpyRequiresPermissionAndRepeatAndCanDrawTheSameSong() {
         val app = RuntimeEnvironment.getApplication() as Aurral
         ui.runOnIdle {
