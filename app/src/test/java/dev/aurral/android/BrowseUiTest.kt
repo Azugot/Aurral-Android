@@ -330,12 +330,24 @@ class BrowseUiTest {
         val spec = androidx.media3.datasource.DataSpec.Builder().setUri(track.stream(session.url).toString())
             .setPosition(2).build()
         try {
+            val online = app.audioSources().createDataSource()
+            try {
+                online.open(spec)
+                assertEquals("http",online.uri?.scheme)
+            } finally { online.close() }
+            val offline = app.audioSources().createDataSource()
+            app.api.blocked = true
+            try {
+                assertEquals(4L,offline.open(spec))
+                assertEquals("file",offline.uri?.scheme)
+            } finally { offline.close(); app.api.blocked = false }
+            app.streaming.edit().putBoolean("localFirst",true).apply()
             assertEquals(4L, source.open(spec))
             assertEquals("file", source.uri?.scheme)
             val bytes = ByteArray(4)
             assertEquals(4, source.read(bytes,0,4))
             assertEquals("cdef", String(bytes))
-        } finally { source.close(); files.clear() }
+        } finally { source.close(); files.clear(); app.streaming.edit().remove("localFirst").apply() }
     }
 
     @Test fun transfersQueueAndReceivesControls() {

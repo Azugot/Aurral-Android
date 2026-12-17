@@ -166,6 +166,19 @@ internal fun AppSettings(session: Session, disconnected: Boolean, receive: Boole
                                     Modifier.padding(horizontal=16.dp))
                             }
                             Category.STREAM -> {
+                                val prefs = context.getSharedPreferences("streaming",0)
+                                var local by remember { mutableStateOf(prefs.getBoolean("localFirst",false)) }
+                                Text(tr("Origem preferida", "Preferred source"),fontWeight=FontWeight.Bold)
+                                Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                                    listOf(false,true).forEach { option ->
+                                        FilterChip(local == option, {
+                                            local = option
+                                            prefs.edit().putBoolean("localFirst",option).apply()
+                                        }, { Text(if (option) tr("Local primeiro","Local first") else tr("Online primeiro","Online first")) })
+                                    }
+                                }
+                                Text(tr("Se a origem falhar, tentar continuar pela outra.","If playback fails, try to resume from the other source."))
+                                HorizontalDivider()
                                 Text(tr("Escolha o limite de áudio para cada rede.", "Choose the audio limit for each network."))
                                 StreamNetwork.entries.forEach { network ->
                                     StreamPicker(network, if (network == StreamNetwork.WIFI) wifi else mobile) {

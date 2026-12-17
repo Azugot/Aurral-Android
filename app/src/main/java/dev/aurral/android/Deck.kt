@@ -154,12 +154,10 @@ internal fun Deck(song: Track, playing: Boolean, position: Long, duration: Long,
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 val tint = LocalContentColor.current.copy(.76f)
                                 if (artists.isNotEmpty()) Text(song.artist.ifBlank { artists.joinToString() },
-                                    Modifier.weight(1f,fill=false).clickable(enabled = model != null, onClickLabel = tr("Abrir artista","Open artist")) {
+                                    Modifier.weight(1f).clickable(enabled = model != null, onClickLabel = tr("Abrir artista","Open artist")) {
                                         if (artists.size == 1) navigate(artists.first()) else picking = true
-                                    }, maxLines=1,overflow=TextOverflow.Ellipsis,color=tint,fontSize=15.sp)
-                                if (artists.isNotEmpty() && song.album.isNotBlank()) Text(" · ",color=tint)
-                                if (song.album.isNotBlank()) Text(song.album,Modifier.weight(1f,fill=false).clickable(enabled = model != null) { navigate() },
-                                    maxLines=1,overflow=TextOverflow.Ellipsis,color=tint,fontSize=15.sp)
+                                    }.basicMarquee(iterations=Int.MAX_VALUE), maxLines=1,softWrap=false,color=tint,fontSize=15.sp)
+
                             }
                             if (device != null) Text(tr("Controlando ", "Controlling ")+device,Modifier.clickable(onClick=devices),
                                 color=if (colors.surface.luminance()<.45f) Color(0xFFB6EC94) else Color(0xFF205D22),
@@ -203,8 +201,9 @@ internal fun Deck(song: Track, playing: Boolean, position: Long, duration: Long,
                     Column(Modifier.safeDrawingPadding().padding(horizontal=18.dp),horizontalAlignment=Alignment.CenterHorizontally) {
                         Row(Modifier.alpha(if(immersive) opacity else 1f).playerSwipe(up={showQueue=true},down=::back),verticalAlignment=Alignment.CenterVertically) {
                             if(!immersive) IconButton(::back) { Icon(Icons.Default.KeyboardArrowDown,tr("Voltar", "Back")) }
-                            if(!immersive) Text(if(queueVisible) tr("A seguir", "Up next") else tr("Tocando agora", "Now playing"),Modifier.weight(1f),textAlign=TextAlign.Center,fontWeight=FontWeight.Bold)
+                            if(!immersive) Text(if(queueVisible) tr("A seguir", "Up next") else tr("Tocando agora", "Now playing"),Modifier.weight(1f),textAlign=TextAlign.Center,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis)
                             else Spacer(Modifier.weight(1f))
+                            if (!immersive && device == null) PlaybackInfo(song)
                             if(!immersive) IconButton({showQueue=!queueVisible}) { Icon(painterResource(R.drawable.ic_queue),tr("Fila de reprodução", "Playback queue")) }
                             else {
                                 IconButton(devices) { Icon(painterResource(R.drawable.ic_devices),tr("Dispositivos", "Devices")) }
@@ -247,7 +246,10 @@ internal fun Deck(song: Track, playing: Boolean, position: Long, duration: Long,
                                 Text(if(flipped) "" else current.ifBlank { if (lines.isNullOrEmpty()) "" else tr("Toque na capa para ver a letra","Tap the cover for lyrics") },
                                     Modifier.fillMaxWidth().clickable(enabled=!flipped) { flipped=true }.padding(vertical=9.dp),
                                     textAlign=TextAlign.Center,minLines=2,maxLines=2,overflow=TextOverflow.Ellipsis,fontSize=14.sp,fontWeight=FontWeight.SemiBold)
-                                title()
+                                Row(verticalAlignment=Alignment.CenterVertically) {
+                                    Box(Modifier.weight(1f)) { title() }
+                                    if (model != null) SongActions(song,model)
+                                }
                                 progress()
                                 controls()
                                 volume()
@@ -300,5 +302,61 @@ internal fun Deck(song: Track, playing: Boolean, position: Long, duration: Long,
         }
     }
 }
+    }
+}
+
+@Composable
+private fun PlaybackInfo(song: Track) {
+    val app = LocalContext.current.applicationContext as Aurral
+    var show by remember(song.key) { mutableStateOf(false) }
+    IconButton({ show = true }) { Icon(Icons.Default.Info,tr("Detalhes da faixa","Track details")) }
+    if (show) {
+        val info by produceState("", song.key) {
+            while (true) {
+                value = app.playbackSource.details()
+                kotlinx.coroutines.delay(600)
+            }
+        }
+        AlertDialog({ show = false }, title = { Text(song.title) },
+            text = { Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                Text(song.artist)
+                if (song.album.isNotBlank()) Text(song.album)
+                Text(info.ifEmpty { tr("Aguardando áudio","Waiting for audio") })
+            } }, confirmButton = { TextButton({ show = false }) { Text(tr("Fechar","Close")) } })
+    }
+}
+
+@Composable
+private fun SongActions(song: Track, model: LibraryModel) {
+    val app = LocalContext.current.applicationContext as Aurral
+    val session = app.session ?: return
+    val offline by model.disconnected.collectAsState()
+    val changes by model.favoriteChanges.collectAsState()
+    val pending by model.pending.collectAsState()
+    var picker by remember(song.key) { mutableStateOf(false) }
+    val track by produceState(song,song,offline) {
+        value = song
+        if (!offline && song.favoriteKey == null) {
+            try {
+                val results = app.api.library(session,song.title).tracks
+                value = results.firstOrNull { it.id == song.id && song.id > 0 }
+                    ?: results.singleOrNull { musicKey(it.title)==musicKey(song.title) && musicKey(it.artist)==musicKey(song.artist) }
+                    ?: song
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (_: Exception) { /* The server may only have a playlist entry. */ }
+        }
+    }
+    val id = track.favoriteKey
+    val liked = changes[id] ?: track.favorite
+    IconButton({ model.favorite(track.copy(favorite=liked)) },enabled=!offline && id!=null && id !in pending) {
+        Icon(if (liked) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+            if (liked) tr("Remover das favoritas","Remove from favorites") else tr("Curtir","Like"))
+    }
+    IconButton({ picker=true },enabled=!offline && track.id>0 && track.albumId>0) {
+        Icon(Icons.Default.Add,tr("Adicionar à playlist","Add to playlist"))
+    }
+    if (picker) PlaylistPicker(session,track.copy(job=null),{picker=false}) {
+        picker=false
+        model.playlistChanged()
     }
 }

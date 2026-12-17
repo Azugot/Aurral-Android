@@ -57,7 +57,7 @@ Screenshots of the Android app in English, using a sample library. The app also 
 
 ### Listen and control playback
 
-- **Mini player and Now Playing** show artwork, download status and playback controls. Tap the mini player to expand it. Tap the song title to open its release, or tap the artist name to open their page. If several artists are credited, choose one from the artist picker.
+- **Mini player and Now Playing** show artwork, download status and playback controls. Swipe left or right to skip tracks, or tap the artwork or title to expand it. In Now Playing, like a track, add it to a playlist or open Track details to see the current source and available audio format, bitrate and sample rate. Tap the song title to open its release, or tap the artist name to open their page. If several artists are credited, choose one from the artist picker.
 - **Queue and radio** let you play a track next, append it, jump to it, drag upcoming tracks to reorder them, or clear the upcoming queue. Reordering a shuffled queue keeps the displayed order and turns off shuffle. Use shuffle, repeat, autoplay or track radio to keep listening.
 - **Jumpy Shuffle** is optional. Enable **More → Settings → Quality of life (QOL) → Allow Jumpy Shuffle**, turn on repeat and tap Shuffle five times in the expanded Android player. Each advance draws from the whole queue, so the current song can play again. Tap Jumpy, turn off repeat or disable the setting to leave this mode.
 - **Nocapella and Nostrumental** in Quality of life filter the current queue on this device and new additions. They look for explicit version labels like “Song (A Cappella)” or “Song – Instrumental”, leaving unmarked compositions alone. The app looks for the same title and artist in downloads, then the queue and server library when online. If the original is missing, only the queue entry is removed. Turning off a filter stops future changes. It does not undo previous edits.
@@ -78,6 +78,8 @@ Screenshots of the Android app in English, using a sample library. The app also 
 
 Open **More → Settings** to manage appearance, streaming quality, offline listening, the server, your account and language.
 
+- **Streaming quality → Online first** (default) prefers the server. **Local first** prefers an existing download. If playback fails and the other source is available, the app tries to resume at the same time position. Later tracks use the selected preference again.
+- **Offline listening → Offline mode** restricts playback to saved audio and blocks network requests. Turn it off to reconnect.
 - **Streaming quality** lets you set separate Wi-Fi and mobile data limits. Both default to Original. Choose 64, 96, 128, 192, 256 or 320 kbps. At 128 kbps, one hour uses roughly 58 MB of audio. The app requests Aurral’s `maxBitRate` on the next track loaded. It keeps that rate when seeking in the same stream. A metered connection with no identifiable transport uses the mobile limit.
 - Aurral needs server-side transcoding to reduce the bitrate. Older servers may ignore the limit. Seeking can be limited on live transcoded streams. Select Original if playback fails. Offline files, downloads and playback on another device use their own settings.
 - **About** links to both projects and checks GitHub releases. Automatic checks run in the foreground at most once a day. You can turn them off or check manually. Development builds include pre-releases. The app uses a separate HTTPS client for public GitHub requests and opens the release page for manual installation.
@@ -88,7 +90,7 @@ Open **More → Settings** to manage appearance, streaming quality, offline list
 
 Choose **Settings → Offline listening → Scan current folder** or **Scan another folder**. Grant Android read access to the music folder and its subfolders. On newer Android versions you may need to select a subfolder inside Downloads. Connect to your Aurral server for the initial scan.
 
-The app compares the track title, artist, album, duration and file size with your library. It uses the filename when tags are missing and skips ambiguous versions. A match links the file in place. Linked tracks appear under their album in Offline and remain searchable in Tracks. Album and playlist downloads reuse matching files, including when a playlist uses a different entry ID. Removing a link leaves the original file intact. Changing its quality creates a new copy.
+The app compares the track title, artist, album, duration and file size with your library. It uses the filename when tags are missing and asks you to choose or skip ambiguous matches. A match links the file in place. Linked tracks appear under their album in Offline and remain searchable in Tracks. Album and playlist downloads reuse matching files, including when a playlist uses a different entry ID. Removing a link leaves the original file intact. Changing its quality creates a new copy.
 
 ### Download location
 
@@ -99,6 +101,10 @@ Use **Save offline** on a track or the download button on an album or playlist. 
 While online, open an album, EP, single or playlist and choose **Request missing tracks** to send the missing songs to your Aurral server. Review the count before confirming. Tap **+** next to a dimmed song to request it individually. Your account needs the server’s `addAlbum` permission. The app can only identify tracks returned by the server or its release catalog. Server requests are separate from saving files to your phone.
 
 Under **Settings → Offline listening**, enable **Save space** to convert new downloads to AAC on the phone. Choose 64, 96, 128 or 192 kbps. At 96 kbps, four minutes of audio use roughly 2.9 MB before container overhead. Conversion is lossy and savings depend on the original file.
+
+Open **More → Download manager** to check each track, pause or resume the current batch and retry failures. Pausing allows an active conversion to finish. The queue lives in the current session.
+
+With **Save space** enabled, **Download while compressing** lets one song download while another converts. The waiting list defaults to three tracks and accepts 1–16. Disable the option for sequential processing.
 
 **Compress existing downloads** uses the selected bitrate. The app verifies each replacement and keeps the original local file when conversion fails or saves no space. For one song, open **⋮ → Download quality**. Compress the local file to save space, re-encode from a fresh server original to increase the bitrate, or restore the original. New AAC files include common tags and available cover art. To recover tags lost in an earlier conversion, re-encode from the server original. Server files are unchanged.
 

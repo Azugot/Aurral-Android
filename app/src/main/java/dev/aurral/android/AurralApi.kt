@@ -34,10 +34,15 @@ class Incompatible : IOException()
 
 class AurralApi(client: OkHttpClient = OkHttpClient()) {
     @Volatile internal var assets: Assets? = null
+    @Volatile internal var blocked = false
     internal val http = client.newBuilder()
         .addInterceptor { chain ->
             chain.request().url.checkTransport()
             assets?.intercept(chain) ?: chain.proceed(chain.request())
+        }
+        .addInterceptor { chain ->
+            if (blocked) throw IOException("Offline")
+            chain.proceed(chain.request())
         }
         .followRedirects(false)
         .followSslRedirects(false)

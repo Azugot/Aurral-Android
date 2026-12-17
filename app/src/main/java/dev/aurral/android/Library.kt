@@ -48,6 +48,7 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
     val kbps by model.quality.collectAsStateWithLifecycle()
     val compact by model.compact.collectAsStateWithLifecycle()
     val batch by model.progress.collectAsStateWithLifecycle()
+    val forced by model.manualOffline.collectAsStateWithLifecycle()
     val disconnected by model.disconnected.collectAsStateWithLifecycle()
     val pending by model.pending.collectAsStateWithLifecycle()
     val requested by model.requested.collectAsStateWithLifecycle()
@@ -59,6 +60,7 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
     val profile = screen.kind == "profile"
     val root = screen.parent == null && screen.mix == null && !profile
     val overview = screen.kind == "overview"
+    var showCenter by rememberSaveable { mutableStateOf(false) }
     var more by remember { mutableStateOf(false) }
     var playlistMenu by remember(screen.mix) { mutableStateOf(false) }
     var playlistFilter by remember(screen.mix) { mutableStateOf<String?>(null) }
@@ -256,10 +258,10 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
                 LaunchedEffect(Unit) { remote = false }
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp),verticalAlignment = Alignment.CenterVertically) {
                     Text(tr("Offline · conteúdo salvo", "Offline · saved content"), Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
-                    TextButton(model::reconnect) { Text(tr("Reconectar", "Reconnect")) }
+                    TextButton({ if (forced) model.offlineMode(false) else model.reconnect() }) { Text(tr("Reconectar", "Reconnect")) }
                 }
             }
-            if (batch.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (batch.isNotEmpty()) Row(Modifier.fillMaxWidth().clickable { showCenter=true }.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                 Text(batch, Modifier.weight(1f).padding(start = 8.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 TextButton(model::cancelBatch) { Text(tr("Cancelar", "Cancel")) }
@@ -489,10 +491,14 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
             AppNavigation(screen.tab, profile, { focus.clearFocus(); model.select(it) }, { more = true })
         }
         flowId?.let { FlowManager(session, model, it) { flowId=null } }
+        if (showCenter) DownloadPanel(model) { showCenter=false }
+        val review by model.review.collectAsState()
+        review?.let { ReviewDialog(it) }
         if (more) Actions({ more = false }) {
             Action(R.drawable.ic_glass, tr("Buscar","Search")) { more = false; model.select(Tab.SEARCH) }
             Action(R.drawable.ic_person_line, tr("Perfil","Profile")) { more = false; model.profile() }
             if(!disconnected) Action(R.drawable.ic_discover,"Flows",true) { more=false; flowId="" }
+            Action(R.drawable.ic_download,tr("Central de downloads","Download manager")) { more=false; showCenter=true }
             Action(R.drawable.ic_download, "Downloads") { more = false; model.showDownloads() }
             if (!disconnected) Action(R.drawable.ic_devices, tr("Dispositivos","Devices")) {
                 more = false; remote = true; route.openPicker?.invoke()
@@ -535,6 +541,10 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
             profile = { settingsOpen = false; model.profile() }, compact = compact, rate = kbps,
             appearance = { personalize = true }, dismiss = { settingsOpen = false },
             signOut = { settingsOpen = false; model.signOut() }) {
+            ListItem(headlineContent={ Text(tr("Modo offline","Offline mode")) },
+                supportingContent={ Text(tr("Usar apenas conteúdo salvo","Use saved content only")) },
+                trailingContent={ Switch(forced,model::offlineMode) })
+            ConversionSettings(compact)
             Row(verticalAlignment=Alignment.CenterVertically) {
                 Text(tr("Economizar espaço", "Save space"),Modifier.weight(1f),fontWeight=FontWeight.Bold)
                 Switch(compact,model::setCompact)

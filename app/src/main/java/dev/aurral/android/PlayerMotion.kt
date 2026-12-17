@@ -49,6 +49,17 @@ internal fun PlayingArt(path: String, modifier: Modifier, alternate: String = ""
 }
 
 @Composable
+internal fun Modifier.skipSwipe(previous: () -> Unit, next: () -> Unit): Modifier {
+    val threshold = with(LocalDensity.current) { 56.dp.toPx() }
+    var distance by remember { mutableFloatStateOf(0f) }
+    return draggable(rememberDraggableState { distance += it }, Orientation.Horizontal,
+        onDragStarted = { distance = 0f }, onDragStopped = {
+            if (distance > threshold) previous()
+            if (distance < -threshold) next()
+        })
+}
+
+@Composable
 internal fun Modifier.playerSwipe(up: () -> Unit = {}, down: () -> Unit = {}): Modifier {
     val threshold = with(LocalDensity.current) { 42.dp.toPx() }
     var distance by remember { mutableFloatStateOf(0f) }

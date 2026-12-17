@@ -1,0 +1,85 @@
+package dev.aurral.android
+
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
+import java.util.concurrent.ConcurrentHashMap
+
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+internal class PlaybackSource(private val app: Aurral) : Player.Listener {
+    private data class Origin(val local: Boolean, val hasCopy: Boolean)
+    private val origins = ConcurrentHashMap<String, Origin>()
+    private var player: ExoPlayer? = null
+    @Volatile private var retry: Pair<String,Boolean>? = null
+
+    fun attach(audio: ExoPlayer?) {
+        player?.removeListener(this)
+        origins.clear()
+        retry = null
+        player = audio
+        audio?.addListener(this)
+    }
+
+    private fun current(): String? {
+        val session = app.session ?: return null
+        return player?.currentMediaItem?.song()?.stream(session.url)?.toString()
+    }
+
+    fun useLocal(uri: String): Boolean {
+        if (app.api.blocked || app.api.assets?.offline == true) return true
+        return retry?.takeIf { it.first == uri }?.second ?: app.streaming.getBoolean("localFirst",false)
+    }
+
+    fun record(uri: String, local: Boolean, hasCopy: Boolean) {
+        origins[uri] = Origin(local,hasCopy)
+    }
+
+    override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
+        retry = null
+        if (item == null) origins.clear()
+    }
+
+    override fun onPlayerError(error: PlaybackException) {
+        val audio = player ?: return
+        val uri = current() ?: return
+        val origin = origins[uri] ?: return
+        if (retry != null || app.api.blocked || !origin.hasCopy) return
+        retry = uri to !origin.local
+        val index = audio.currentMediaItemIndex
+        val position = audio.currentPosition.coerceAtLeast(0)
+        val play = audio.playWhenReady
+        // Reopen the alternate encoding by time, never at the old byte offset.
+        android.os.Handler(audio.applicationLooper).post {
+            if (player === audio && audio.currentMediaItemIndex == index && current() == uri &&
+                audio.playerError === error && retry != null) {
+                audio.seekTo(index,position)
+                audio.prepare()
+                audio.playWhenReady = play
+            }
+        }
+    }
+
+    fun refresh() {
+        retry = null
+        val audio = player ?: return
+        if (audio.currentMediaItem == null) return
+        if (app.api.blocked && origins[current() ?: return]?.local == true) return
+        val position = audio.currentPosition
+        audio.stop()
+        audio.seekTo(position.coerceAtLeast(0))
+        audio.prepare()
+    }
+
+    fun details(): String {
+        val audio = player ?: return ""
+        val origin = origins[current() ?: return ""] ?: return ""
+        val format = audio.audioFormat
+        return listOfNotNull(
+            if (origin.local) "Local" else "Online",
+            format?.sampleMimeType?.substringAfter('/')?.replace("mp4a-latm","AAC")?.uppercase(),
+            format?.bitrate?.takeIf { it > 0 }?.let { "${it/1000} kbps" },
+            format?.sampleRate?.takeIf { it > 0 }?.let { "$it Hz" }
+        ).joinToString(" · ")
+    }
+}

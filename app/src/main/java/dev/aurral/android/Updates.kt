@@ -41,6 +41,7 @@ internal data class UpdateState(val tag: String? = null, val checking: Boolean =
     val failed: Boolean = false, val checked: Boolean = false, val notifyUser: Boolean = false)
 
 internal class Updates(context: Context) {
+    private val application = context.applicationContext as? Aurral
     private val prefs = context.getSharedPreferences("updates", Context.MODE_PRIVATE)
     val installed = context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
     private val saved = prefs.getString("latest", null)?.takeIf { (versionKey(it) ?: -1) > (versionKey(installed) ?: Long.MAX_VALUE) }
@@ -64,6 +65,7 @@ internal class Updates(context: Context) {
     }
 
     suspend fun check(manual: Boolean = false) {
+        if (application?.api?.blocked == true) return
         val now = System.currentTimeMillis()
         val elapsed = now - prefs.getLong("attempt", 0L)
         if (state.value.checking || (!manual && (!automatic || elapsed in 0 until TimeUnit.DAYS.toMillis(1)))) return

@@ -15,11 +15,13 @@ private val separators=Regex("[^\\p{L}\\p{N}]+")
 internal fun musicKey(text:String) = Normalizer.normalize(text.lowercase(), Normalizer.Form.NFD)
     .replace(marks,"").replace(separators," ").trim()
 
-internal fun Recording.match(catalog:List<Candidate>):Track? {
+internal fun Recording.match(catalog:List<Candidate>):Track? = matches(catalog).singleOrNull()
+
+private fun Recording.matches(catalog:List<Candidate>):List<Track> {
     val name=musicKey(title)
     val by=musicKey(artist)
     val release=musicKey(album)
-    if(name.isEmpty()) return null
+    if(name.isEmpty()) return emptyList()
     val scored=catalog.mapNotNull { candidate ->
         val song=candidate.track
         val exactSize=bytes>0 && candidate.bytes==bytes
@@ -33,8 +35,8 @@ internal fun Recording.match(catalog:List<Candidate>):Track? {
         val score=(if(exactSize) 6 else 0)+(if(albumMatch) 4 else 0)+(if(timed && difference<=1000) 1 else 0)
         song to score
     }.sortedByDescending { it.second }.distinctBy { it.first.id to it.first.albumId }
-    val best=scored.firstOrNull() ?: return null
-    return best.first.takeUnless { scored.getOrNull(1)?.second==best.second }
+    val best = scored.firstOrNull() ?: return emptyList()
+    return scored.takeWhile { it.second == best.second }.map { it.first }
 }
 
 private val trackNumber=Regex("^\\d{1,3}[. _-]+")
@@ -55,7 +57,7 @@ internal fun readRecording(context:Context, file:Child):Recording? {
     } catch (_:Exception) { null } finally { runCatching { reader.release() } }
 }
 
-internal suspend fun scanFolder(app:Aurral,session:Session,tree:Uri?, progress:(String)->Unit):String = withContext(Dispatchers.IO) {
+internal suspend fun scanFolder(app:Aurral,session:Session,tree:Uri?, choose: suspend (String,List<String>) -> Int = { _,_ -> -1 }, progress:(String)->Unit):String = withContext(Dispatchers.IO) {
     val files=Offline(app.noBackupFilesDir,session,app)
     val known=files.index(files.list().map { it.first }).values.toSet().filter { it.name=="shared" }.map { it.mediaUri() }.toSet()
     val audio=app.contentResolver.inventory(tree).filter { it.uri !in known && it.size>0 &&
@@ -97,12 +99,28 @@ internal suspend fun scanFolder(app:Aurral,session:Session,tree:Uri?, progress:(
         number++
     }
     var count=0
+    val candidates = linkedMapOf<Pair<Long,Long>,MutableList<Pair<Track,Child>>>()
     recordings.forEachIndexed { i,(file,tags) ->
         ensureActive()
         progress(tr("Identificando","Matching")+" · ${i+1}/${recordings.size}")
-        val match=tags.match(index[musicKey(tags.title)].orEmpty()) ?: return@forEachIndexed
+        val matches = tags.matches(index[musicKey(tags.title)].orEmpty())
+        val match = when (matches.size) {
+            0 -> null
+            1 -> matches.first()
+            else -> matches.getOrNull(choose(file.name,matches.map {
+                "${it.title} · ${it.artist} · ${it.album} (#${it.albumId})"
+            }))
+        } ?: return@forEachIndexed
         val song = match.copy(album = match.album.ifBlank { tags.album })
-        if(app.session===session && files.link(song,file)) count++
+        candidates.getOrPut(song.id to song.albumId) { mutableListOf() }.add(song to file)
+    }
+    for (copies in candidates.values) {
+        ensureActive()
+        val selected = if (copies.size == 1) 0 else choose(copies.first().first.title,copies.map { (_,file) ->
+            "${file.name} · ${file.size/1024} KB\n${file.uri.lastPathSegment}"
+        })
+        val (song,file) = copies.getOrNull(selected) ?: continue
+        if (app.session === session && files.link(song,file)) count++
     }
     tr("$count vinculadas · ${audio.size-count} ignoradas","$count linked · ${audio.size-count} skipped")
 }

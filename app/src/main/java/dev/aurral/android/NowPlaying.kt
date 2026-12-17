@@ -69,15 +69,20 @@ fun NowPlaying(player: Player, remote: () -> Unit = {}) {
     val title = item.mediaMetadata.title?.toString().orEmpty()
     val artist = if (state.failed) tr("Falha ao tocar. Tente de novo.", "Playback failed. Try again.") else item.mediaMetadata.artist?.toString().orEmpty()
     Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surface) {
-        Column(Modifier.playerSwipe(up={expanded=true}).clickable(onClickLabel = tr("Expandir player", "Expand player")) { expanded = true }) {
+        Column(Modifier.skipSwipe({ player.seekToPreviousMediaItem() }, { player.seekToNextMediaItem() }).playerSwipe(up={expanded=true})) {
             if (!expanded) Progress(player, state, false)
             Row(Modifier.padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 5.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                PlayingArt(item.song().cover, Modifier.size(46.dp),item.song().artwork)
-                androidx.compose.animation.Crossfade(title to artist,Modifier.weight(1f).padding(start=10.dp),
-                    label=tr("Faixa atual", "Current track")) { (name,byline) -> Column { ItemTitle(name,byline) } }
-                DownloadMark(item.song())
+                Row(Modifier.weight(1f).clickable(onClickLabel = tr("Expandir player", "Expand player")) { expanded = true }, verticalAlignment = Alignment.CenterVertically) {
+                    PlayingArt(item.song().cover, Modifier.size(46.dp),item.song().artwork)
+                    androidx.compose.animation.Crossfade(title to artist,Modifier.weight(1f).padding(start=10.dp),
+                        label=tr("Faixa atual", "Current track")) { (name,byline) -> Column { ItemTitle(name,byline) } }
+                    DownloadMark(item.song())
+                }
                 IconButton(remote) { Icon(painterResource(R.drawable.ic_devices), tr("Dispositivos", "Devices")) }
+                IconButton({ player.seekToPreviousMediaItem() },enabled=state.previous) {
+                    Icon(painterResource(R.drawable.ic_previous),tr("Anterior","Previous"),Modifier.size(28.dp))
+                }
                 PlayButton(player, state, false)
                 Next(player, state)
             }

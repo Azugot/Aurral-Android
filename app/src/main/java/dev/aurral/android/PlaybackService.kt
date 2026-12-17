@@ -22,6 +22,8 @@ fun Track.media(base: HttpUrl): MediaItem = MediaItem.Builder()
     .setUri(stream(base).toString())
     .setMediaMetadata(MediaMetadata.Builder().setTitle(title).setArtist(artist).setAlbumTitle(album)
         .setExtras(android.os.Bundle().apply {
+            putString("favoriteKey",favoriteKey)
+            putBoolean("favorite",favorite)
             putLong("albumId", albumId)
             putLong("trackId", id)
             putString("job", job)
@@ -42,6 +44,7 @@ class PlaybackService : MediaSessionService() {
         super.onCreate()
         val app = application as Aurral
         val player = app.audioPlayer()
+        app.playbackSource.attach(player)
         app.radio = RadioEngine(app,player)
         app.filters.attach(player)
         artwork = SessionArt(app, player).also { player.addListener(it) }
@@ -54,6 +57,7 @@ class PlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         (application as Aurral).apply { radio?.close(); radio = null }
+        (application as Aurral).playbackSource.attach(null)
         (application as Aurral).filters.attach(null)
         (application as Aurral).jumpy.detach()
         journal?.close()
@@ -67,6 +71,7 @@ class PlaybackService : MediaSessionService() {
 fun MediaItem.song(): Track = with(mediaMetadata) {
     Track(extras?.getLong("trackId") ?: 0, extras?.getLong("albumId") ?: 0,
         title?.toString().orEmpty(), artist?.toString().orEmpty(), albumTitle?.toString().orEmpty(),
+        favoriteKey = extras?.getString("favoriteKey"), favorite = extras?.getBoolean("favorite") == true,
         credits = extras?.getStringArray("credits")?.toList().orEmpty(),
         job = extras?.getString("job"), artwork = extras?.getString("artwork").orEmpty(),
         recordHistory = extras?.getBoolean("history", true) ?: true, automatic = extras?.getBoolean("automatic") == true)
@@ -77,6 +82,7 @@ fun Aurral.audioSources(): DataSource.Factory = DataSource.Factory {
     val app = this
     // A progressive source may reopen at a byte offset. Keep the same encoding
     // for all requests belonging to this item, even if the network changes.
+    var selectedLocal: Boolean? = null
     var rate: Int? = null
     var owner: Session? = null
     var files: Offline? = null
@@ -96,11 +102,17 @@ fun Aurral.audioSources(): DataSource.Factory = DataSource.Factory {
         val offline = files ?: Offline(app.noBackupFilesDir, session).also { files = it }
         val local = offline.resolve(uri)
             ?: app.downloaded.value[app.playlistAliases[uri] ?: uri]?.takeIf { it.length() > 0 }
-        if (local == null) spec else {
-            val path = local.mediaUri()
-            if (path.scheme == "content" && !runCatching {
-                    app.contentResolver.openFileDescriptor(path,"r")?.use { it.statSize > 0 } == true
-                }.getOrDefault(false)) spec else spec.withUri(path)
+        val path = runCatching { local?.mediaUri() }.getOrNull()
+        val preferred = selectedLocal ?: app.playbackSource.useLocal(uri)
+        val useLocal = preferred && path != null && (path.scheme != "content" || runCatching {
+            app.contentResolver.openFileDescriptor(path,"r")?.use { it.statSize != 0L } == true
+        }.getOrDefault(false))
+        if (selectedLocal == true && !useLocal) throw IOException("Local copy unavailable")
+        selectedLocal = useLocal
+        app.playbackSource.record(uri,useLocal,path != null)
+        if (useLocal) spec.withUri(path!!) else {
+            if (app.api.blocked) throw IOException("Offline")
+            spec
         }
     }
 }

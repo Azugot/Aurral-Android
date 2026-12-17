@@ -95,7 +95,8 @@ internal class Offline(root: File, private val session: Session, context: androi
             track to size
         }.getOrNull() }.sortedBy { it.first.title.lowercase() }
 
-    suspend fun download(api: AurralApi, session: Session, song: Track, kbps: Int? = null, replace:Boolean=false) = withContext(Dispatchers.IO) {
+    suspend fun download(api: AurralApi, session: Session, song: Track, kbps: Int? = null, replace:Boolean=false,
+        checkpoint: suspend () -> Unit = {}, downloaded: suspend () -> Unit = {}) = withContext(Dispatchers.IO) {
         val destination = entry(song)
         if (!replace && destination.exists()) {
             if (size(destination)>0) return@withContext
@@ -117,6 +118,7 @@ internal class Offline(root: File, private val session: Session, context: androi
                     val buf = ByteArray(64 * 1024)
                     while (true) {
                         ensureActive()
+                        checkpoint()
                         val count = input.read(buf)
                         if (count < 0) break
                         if (audio.length() % (4 * 1024 * 1024) < count && folder.usableSpace < 32L * 1024 * 1024) throw IOException(tr("Espaço insuficiente", "Insufficient space"))
@@ -125,6 +127,7 @@ internal class Offline(root: File, private val session: Session, context: androi
                 }
                 if (audio.length() == 0L || (body.contentLength() > 0 && audio.length() != body.contentLength())) throw IOException()
             }
+            downloaded()
             if (kbps != null) {
                 val delta=compactAudio(File(temp,"audio"),kbps,song,{api.assets?.tagCover(song)})
                 if(replace && delta==0L) throw IOException(tr("Não foi possível reduzir o original.","Could not reduce the original."))
