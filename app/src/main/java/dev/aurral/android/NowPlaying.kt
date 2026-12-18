@@ -70,6 +70,7 @@ fun NowPlaying(player: Player, remote: () -> Unit = {}) {
     }
     val item = snapshot.item ?: return
     val app = androidx.compose.ui.platform.LocalContext.current.applicationContext as Aurral
+    val guest=app.lounge.guest
     val fallback = key(item.mediaId) {
         produceState(0L, item, snapshot.duration) {
             if (snapshot.duration <= 0) {
@@ -82,22 +83,25 @@ fun NowPlaying(player: Player, remote: () -> Unit = {}) {
     val title = item.mediaMetadata.title?.toString().orEmpty()
     val artist = if (state.failed) tr("Falha ao tocar. Tente de novo.", "Playback failed. Try again.") else item.mediaMetadata.artist?.toString().orEmpty()
     Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surface) {
-        Column(Modifier.skipSwipe({ player.seekToPreviousMediaItem() }, { player.seekToNextMediaItem() }).playerSwipe(up={expanded=true})) {
+        Column((if(guest.active) Modifier else Modifier.skipSwipe({ player.seekToPreviousMediaItem() }, { player.seekToNextMediaItem() })).playerSwipe(up={expanded=true})) {
             if (!expanded) Progress(player, state, false)
             Row(Modifier.padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 5.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Row(Modifier.weight(1f).clickable(onClickLabel = tr("Expandir player", "Expand player")) { expanded = true }, verticalAlignment = Alignment.CenterVertically) {
                     PlayingArt(item.song().cover, Modifier.size(46.dp),item.song().artwork)
                     androidx.compose.animation.Crossfade(title to artist,Modifier.weight(1f).padding(start=10.dp),
-                        label=tr("Faixa atual", "Current track")) { (name,byline) -> Column { ItemTitle(name,byline) } }
+                        label=tr("Faixa atual", "Current track")) { (name,byline) -> Column { MiniTitle(name,byline) } }
                     DownloadMark(item.song())
                 }
                 IconButton(remote) { Icon(painterResource(R.drawable.ic_devices), tr("Dispositivos", "Devices")) }
-                IconButton({ player.seekToPreviousMediaItem() },enabled=state.previous) {
+                if(guest.active) TextButton({ guest.stop() }) { Text(tr("Sair","Leave")) }
+                else {
+                if (streamSwitch("miniPrevious")) IconButton({ player.seekToPreviousMediaItem() },enabled=state.previous) {
                     Icon(painterResource(R.drawable.ic_previous),tr("Anterior","Previous"),Modifier.size(28.dp))
                 }
                 PlayButton(player, state, false)
-                Next(player, state)
+                if (streamSwitch("miniNext")) Next(player, state)
+                }
             }
         }
     }
@@ -111,9 +115,10 @@ fun NowPlaying(player: Player, remote: () -> Unit = {}) {
                 while (true) { value=player.currentPosition.coerceAtLeast(0L); delay(if (player.isPlaying) 240 else 600) }
             }
         }
-        Deck(item.song(),state.playing,position,state.duration,state.seekable,state.shuffle,state.repeat,true,null,
+        Deck(item.song(),state.playing,position,state.duration,state.seekable && !guest.active,state.shuffle,state.repeat,!guest.active,null,
             autoplay,{engine?.toggle(it)},{expanded=false},remote,{player.seekTo(it)}, { action ->
                 when (action) {
+                    "previous_item" -> player.seekToPreviousMediaItem()
                     "previous" -> player.seekToPrevious()
                     "next" -> player.seekToNextMediaItem()
                     "toggle_play_pause" -> if (state.playing) player.pause() else {
@@ -124,7 +129,7 @@ fun NowPlaying(player: Player, remote: () -> Unit = {}) {
                     "toggle_shuffle" -> app.jumpy.tap(player)
                     "toggle_repeat" -> player.repeatMode = if (app.jumpy.active) Player.REPEAT_MODE_OFF else nextRepeat(state.repeat)
                 }
-            },{engine?.start()},status,buffering=state.buffering) { modifier -> Queue(player,state,timeline,modifier) }
+            },{engine?.start()},status,buffering=state.buffering) { modifier -> if(guest.active) JamQueue(guest,modifier) else Queue(player,state,timeline,modifier) }
     }
 }
 

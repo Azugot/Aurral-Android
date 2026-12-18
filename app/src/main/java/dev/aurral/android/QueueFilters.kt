@@ -67,6 +67,7 @@ internal class QueueFilters(private val app: Aurral) : Player.Listener {
     }
 
     private fun scan() {
+        if(app.lounge.guest.active) return
         task?.cancel()
         if (!nocapella && !nostrumental) return
         val audio = player ?: return

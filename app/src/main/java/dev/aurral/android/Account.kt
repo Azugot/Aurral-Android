@@ -171,6 +171,11 @@ internal fun AppSettings(session: Session, disconnected: Boolean, receive: Boole
                             }
                             Category.STREAM -> {
                                 val prefs = context.getSharedPreferences("streaming",0)
+                                var ahead by remember { mutableIntStateOf(prefs.getInt("ahead",2).coerceIn(0,8)) }
+                                Text(tr("Pré-carregar faixas inteiras","Preload full tracks")+" · $ahead")
+                                Slider(ahead.toFloat(), { ahead=(it+0.5f).toInt() }, valueRange=0f..8f, steps=7,
+                                    onValueChangeFinished={ prefs.edit().putInt("ahead",ahead).apply() })
+                                streamSwitch("aheadMobile",false,tr("Pré-carregar em dados móveis","Preload on mobile data"))
                                 var local by remember { mutableStateOf(prefs.getBoolean("localFirst",false)) }
                                 Text(tr("Origem preferida", "Preferred source"),fontWeight=FontWeight.Bold)
                                 Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {

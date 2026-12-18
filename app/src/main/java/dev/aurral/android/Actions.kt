@@ -201,18 +201,57 @@ internal fun AppNavigation(tab: Tab, profile: Boolean, select: (Tab) -> Unit, mo
 internal fun PlaylistDownloadActions(list: MusicList, session: Session, dismiss: () -> Unit) {
     val context = LocalContext.current
     val sync = (context.applicationContext as Aurral).playlistSync
-    val selected by sync.selected.collectAsState()
-    val key = digest("list:" + list.id)
     ActionDivider()
-    Row(Modifier.fillMaxWidth().padding(horizontal = 21.dp), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Icon(painterResource(R.drawable.ic_download),null,Modifier.size(18.dp))
-        Text(tr("Manter baixada","Keep downloaded"),Modifier.weight(1f))
-        Switch(key in selected, { if (it) sync.keep(session,list) else sync.forget(session,key) })
-    }
+    LocalTrackOptions.current?.model?.let { PlaylistDownloadControl(list,session,it,dismiss) }
     Action(R.drawable.ic_clock,tr("Sincronizar agora","Sync now")) {
         dismiss()
         sync.request(session,list)
     }
     ActionDivider()
+}
+
+@Composable
+internal fun PlaylistDownloadControl(list:MusicList, session:Session, model:LibraryModel, close:(()->Unit)?=null) {
+    val sync=(LocalContext.current.applicationContext as Aurral).playlistSync
+    val selected by sync.selected.collectAsState()
+    val saved by model.saved.collectAsState()
+    val progress by sync.progress.collectAsState()
+    val batch by model.progress.collectAsState()
+    val pending by model.pending.collectAsState()
+    val key=digest("list:"+list.id)
+    val active=key in selected
+    val local=key in saved
+    var confirm by remember(key) { mutableStateOf(false) }
+    val label=if(active) tr("Manter baixada · desativar","Keep downloaded · turn off")
+        else if(local) tr("Gerenciar download","Manage download") else tr("Baixar e manter atualizada","Download and keep updated")
+    fun finish() { confirm=false; close?.invoke() }
+    fun activate() { sync.keep(session,list); finish() }
+    val click={ if(active || local) confirm=true else activate() }
+    if(close!=null) Action(R.drawable.ic_download,label,click=click)
+    else IconButton(click) {
+        Icon(painterResource(R.drawable.ic_download),label,
+            tint=if(active) androidx.compose.ui.graphics.Color(0xFF36BD78) else LocalContentColor.current)
+    }
+    if(confirm) AlertDialog(onDismissRequest={ confirm=false },
+        title={ Text(tr("Downloads da playlist","Playlist downloads")) },
+        text={ Column {
+            Text(list.name,style=MaterialTheme.typography.titleMedium)
+            Text(tr("Ao remover, as faixas salvas individualmente ou em outras coleções serão mantidas.",
+                "Removing keeps tracks saved individually or in other collections."))
+            if(!active) Button(::activate,Modifier.fillMaxWidth()) { Text(tr("Manter baixada","Keep downloaded")) }
+            if(active) OutlinedButton({ sync.forget(session,key); finish() },Modifier.fillMaxWidth()) {
+                Text(tr("Não remover baixadas","Keep downloaded tracks"))
+            }
+            if(progress.isNotBlank()) Text(progress,style=MaterialTheme.typography.bodySmall)
+        } },
+        confirmButton={ TextButton({
+            if(!sync.busy) {
+                sync.forget(session,key)
+                if(local) model.deleteGroup(key)
+                finish()
+            }
+        },enabled=progress.isEmpty() && !sync.busy && batch.isEmpty() && pending.none { it.startsWith("save:") }) {
+            Text(tr("Remover","Remove"),color=MaterialTheme.colorScheme.error)
+        } },
+        dismissButton={ TextButton({ confirm=false }) { Text(tr("Cancelar","Cancel")) } })
 }

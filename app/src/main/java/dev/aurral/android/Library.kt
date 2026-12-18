@@ -112,10 +112,12 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
     val collection = screen.groups.getOrNull(screen.group)
     fun leaveDownloads() { if (screen.group >= 0) model.chooseGroup(-1) else if (disconnected) model.toggleCached() else model.filter("tracks",false) }
     BackHandler(offline) { leaveDownloads() }
+    val app = context.applicationContext as Aurral
     var randomPlay = false
     val playTracks: (List<Track>,Int) -> Unit = { tracks,index ->
         focus.clearFocus()
-        if (route.selected) route.queue(session,tracks,index,"play_queue",randomPlay)
+        if (app.lounge.guest.active) app.lounge.guest.submit(listOf(tracks[index]))
+        else if (route.selected) route.queue(session,tracks,index,"play_queue",randomPlay)
         else player?.run {
             shuffleModeEnabled = randomPlay
             setMediaItems(tracks.map { it.media(session.url) }, index, 0L)
@@ -136,7 +138,8 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
     }
     val play: (Int) -> Unit = { playTracks(screen.tracks,it) }
     val queueTracks: (List<Track>,Boolean) -> Unit = { tracks,next ->
-        if (route.selected) route.queue(session,tracks,0,if (next) "queue_next" else "add_to_queue")
+        if (app.lounge.guest.active) app.lounge.guest.submit(tracks)
+        else if (route.selected) route.queue(session,tracks,0,if (next) "queue_next" else "add_to_queue")
         else player?.run {
             val position = if (next) (currentMediaItemIndex + 1).coerceIn(0, mediaItemCount)
                 else manualQueueEnd()
@@ -146,7 +149,6 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
         }
     }
     val enqueue: (Track, Boolean) -> Unit = { track, next -> queueTracks(listOf(track), next) }
-    val app = context.applicationContext as Aurral
     val sync = app.playlistSync
     val syncing by sync.progress.collectAsStateWithLifecycle()
     val startRadio: (Track) -> Unit = { song ->
@@ -163,16 +165,20 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
         }
     }
     val downloadButton: @Composable () -> Unit = {
-        val id = digest(screen.mix?.let { "list:" + it.id } ?: "album:" + screen.parent?.id)
+        val mix=screen.mix
+        if(mix!=null) PlaylistDownloadControl(mix,session,model)
+        else {
+        val id = digest("album:" + screen.parent?.id)
         val ready = saved[id] == true
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),verticalAlignment = Alignment.CenterVertically) {
             FilterChip(ready, { if (ready) model.deleteGroup(id) else model.downloadAll() },
                 shape = RoundedCornerShape(22.dp), border = null, label = { Text(if (ready) tr("Baixado · remover", "Downloaded · remove") else if (id in saved) tr("Completar download", "Finish download")
-                    else if (screen.mix == null) tr("Baixar álbum", "Download album") else tr("Baixar playlist", "Download playlist")) },
+                    else tr("Baixar álbum", "Download album")) },
                 leadingIcon = { if (ready) Icon(Icons.Default.CheckCircle,tr("Remover download", "Remove download"),tint = Color(0xFF35BF75))
                     else Icon(painterResource(R.drawable.ic_download),null) },
                 enabled = batch.isEmpty() && pending.none { it.startsWith("save:") } && (ready || !disconnected))
             if (!ready && id in saved) TextButton({ model.deleteGroup(id) },enabled = batch.isEmpty()) { Text(tr("Remover", "Remove")) }
+        }
         }
     }
     val downloads by (context.applicationContext as Aurral).downloaded.collectAsStateWithLifecycle()
@@ -524,8 +530,11 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
         if (showCenter) DownloadPanel(model) { showCenter=false }
         val review by model.review.collectAsState()
         review?.let { ReviewDialog(it) }
+        var jams by remember { mutableStateOf(false) }
+        if(jams) JamPicker { jams=false }
         if (more) Actions({ more = false }) {
             Action(R.drawable.ic_glass, tr("Buscar","Search")) { more = false; model.select(Tab.SEARCH) }
+            if(!disconnected && !route.selected) Action(R.drawable.ic_radio,"Jams") { more=false; jams=true }
             Action(R.drawable.ic_person_line, tr("Perfil","Profile")) { more = false; model.profile() }
             if(!disconnected) Action(R.drawable.ic_discover,"Flows",true) { more=false; flowId="" }
             Action(R.drawable.ic_download,tr("Central de downloads","Download manager")) { more=false; showCenter=true }
@@ -553,7 +562,7 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
             PlaylistPicker(session, song.copy(job = null), { chosen = null }) {
                 chosen = null
                 model.playlistChanged()
-                scope.launch { notices.showSnackbar(tr("Faixa enviada para a playlist.", "Track sent to playlist.")) }
+                scope.launch { notices.showSnackbar(tr("Alterações salvas.", "Changes saved.")) }
             }
         }
         confirm?.let { release ->

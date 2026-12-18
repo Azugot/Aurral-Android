@@ -147,7 +147,7 @@ internal fun Deck(song: Track, playing: Boolean, position: Long, duration: Long,
                         Column(Modifier.fillMaxWidth()) {
                             Row(verticalAlignment=Alignment.CenterVertically) {
                             DownloadMark(song)
-                            Text(song.title, Modifier.weight(1f).clickable(enabled = model != null, onClickLabel = tr("Abrir lançamento","Open release")) { navigate() },
+                            Text(song.title, Modifier.weight(1f).clickable(enabled = model != null, onClickLabel = tr("Abrir lançamento","Open release")) { navigate() }.basicMarquee(iterations=Int.MAX_VALUE),
                                 fontSize = if (immersive) 17.sp else 20.sp,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis)
                             }
                             Spacer(Modifier.height(5.dp))
@@ -228,7 +228,10 @@ internal fun Deck(song: Track, playing: Boolean, position: Long, duration: Long,
                             Column(Modifier.weight(1f).widthIn(max=480.dp).verticalScroll(rememberScrollState()),
                                 horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center) {
                                 val angle by animateFloatAsState(if(flipped) 180f else 0f,tween(490),label=tr("Capa", "Cover"))
-                                Box(Modifier.widthIn(max=365.dp).fillMaxWidth().aspectRatio(1f).graphicsLayer {
+                                val swipe = if(enabled && !flipped && angle==0f)
+                                    Modifier.skipSwipe({ action(if(device==null) "previous_item" else "previous") },{ action("next") })
+                                else Modifier.ignoreHorizontalDrag()
+                                Box(swipe.widthIn(max=365.dp).fillMaxWidth().aspectRatio(1f).graphicsLayer {
                                     rotationY=if(angle<=90) angle else angle-180f
                                     cameraDistance=13*density
                                 }.background(colors.surface.copy(.45f),RoundedCornerShape(12.dp))
@@ -257,9 +260,9 @@ internal fun Deck(song: Track, playing: Boolean, position: Long, duration: Long,
                                     TextButton({ radio(); showQueue=true },enabled=enabled) {
                                         Icon(painterResource(R.drawable.ic_radio),null); Text(tr(" Rádio", " Radio"),maxLines=1,overflow=TextOverflow.Ellipsis)
                                     }
-                                    IconButton({ lyricsOnly=true }) { Icon(painterResource(R.drawable.ic_notes),tr("Letra em tela cheia","Full-screen lyrics")) }
+                                    IconButton({ lyricsOnly=true }) { Icon(painterResource(R.drawable.ic_microphone),tr("Letra em tela cheia","Full-screen lyrics")) }
                                     IconButton(devices) { Icon(painterResource(R.drawable.ic_devices),tr("Dispositivos", "Devices"),tint=accent) }
-                                    TextButton({showQueue=true}) { Text(tr("Fila", "Queue"),maxLines=1,overflow=TextOverflow.Ellipsis) }
+                                    IconButton({showQueue=true}) { Icon(painterResource(R.drawable.ic_queue),tr("Fila", "Queue"),tint=accent) }
                                 }
                             }
                         } else {

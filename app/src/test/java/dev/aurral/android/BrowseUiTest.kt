@@ -36,6 +36,10 @@ class BrowseUiTest {
                 if (url.encodedPath == "/api/playlists/jobs/f") previewRequests.incrementAndGet()
                 if (url.encodedPath == "/api/search/unified" && url.queryParameter("q") == "Grupo Verde") artistLookups.incrementAndGet()
                 val body = when (url.encodedPath) {
+                    "/api/lounge" -> """{"lounges":[{"id":"room1","hostName":"Bob","listenerCount":1}]}"""
+                    "/api/lounge/room1/join" -> """{"lounge":{"id":"room1","hostName":"Bob","queue":[],"playback":{"isPlaying":false,"positionMs":3000,"currentTrack":{"entryId":"entry1","title":"Jam track","artist":"Band","durationMs":120000}}}}"""
+                    "/api/lounge/time" -> """{"serverTimeMs":100000}"""
+                    "/api/lounge/room1/leave" -> """{"ok":true}"""
                     "/api/playlists/status" -> """{"staticPlaylists":[{"id":"p","name":"Azul","ownerUserId":7}],
                         "flows":[{"id":"f","name":"Meu Flow","recordHistory":false}]}"""
                     "/api/playlists/flows/f" -> {
@@ -242,7 +246,9 @@ class BrowseUiTest {
         waitText("Azul")
         ui.onNodeWithText("Meu Flow").assertDoesNotExist()
         ui.onNodeWithText("Azul").performClick()
-        waitText("Faixa enviada para a playlist.")
+        assertEquals(0,requests.get())
+        ui.onNodeWithText("Pronto").performClick()
+        waitText("Alterações salvas.")
         assertEquals(1, requests.get())
     }
 
@@ -252,10 +258,10 @@ class BrowseUiTest {
             .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
         waitText("Nova playlist")
         ui.onNodeWithText("Nova playlist").performClick()
-        ui.onNodeWithText("Criar e adicionar").assertIsNotEnabled()
-        ui.onNode(hasSetTextAction() and hasAnyAncestor(isDialog())).performTextInput("Favoritos")
-        ui.onNodeWithText("Criar e adicionar").performClick()
-        waitText("Faixa enviada para a playlist.")
+        ui.onNodeWithText("Pronto").assertIsNotEnabled()
+        ui.onNodeWithText("Nome da playlist").performTextInput("Favoritos")
+        ui.onNodeWithText("Pronto").performClick()
+        waitText("Alterações salvas.")
         assertEquals(1, requests.get())
     }
 
@@ -273,6 +279,22 @@ class BrowseUiTest {
         assertEquals(1, requests.get())
         ui.onNodeWithText("Ouvidas").performScrollTo().performClick()
         waitText("Outra")
+    }
+
+    @Test fun swipeOnlyOnArtFace() {
+        val url=(RuntimeEnvironment.getApplication() as Aurral).session!!.url
+        ui.runOnIdle { player.setMediaItems(listOf(Track(1,2,"Início","Lua"),Track(2,2,"Fim","Lua")).map { it.media(url) }) }
+        waitText("Início")
+        ui.onNodeWithText("Início").performClick()
+        ui.onNodeWithContentDescription("Mostrar letra").performTouchInput { swipeLeft() }
+        ui.runOnIdle { assertEquals(1,player.currentMediaItemIndex) }
+        ui.onNodeWithContentDescription("Mostrar letra").performClick()
+        waitText("Um novo dia")
+        ui.onNodeWithContentDescription("Mostrar capa").performTouchInput { swipeRight() }
+        ui.runOnIdle { assertEquals(1,player.currentMediaItemIndex) }
+        ui.onNodeWithContentDescription("Voltar à capa").performClick()
+        ui.onNodeWithContentDescription("Mostrar letra").performTouchInput { swipeRight() }
+        ui.runOnIdle { assertEquals(0,player.currentMediaItemIndex) }
     }
 
     @Test fun opensLyricsInPlayer() {
@@ -410,13 +432,34 @@ class BrowseUiTest {
         }
     }
 
+    @Suppress("DEPRECATION")
+    private fun startPlaylistSync():PlaylistSync {
+        val sync=(RuntimeEnvironment.getApplication() as Aurral).playlistSync
+        waitText("Chuva")
+        ui.runOnIdle {
+            val context=RuntimeEnvironment.getApplication() as Aurral
+            val net=context.getSystemService(android.net.ConnectivityManager::class.java)!!
+            org.robolectric.Shadows.shadowOf(net).setActiveNetworkInfo(
+                org.robolectric.shadows.ShadowNetworkInfo.newInstance(android.net.NetworkInfo.DetailedState.CONNECTED,
+                    android.net.ConnectivityManager.TYPE_WIFI,0,true,true))
+            sync.configure(true,128)
+            Assert.assertNotNull(net.activeNetwork)
+            Assert.assertTrue(context.noBackupFilesDir.usableSpace>128L*1024*1024)
+        }
+        ui.onNodeWithContentDescription("Baixar e manter atualizada").performClick()
+        ui.waitUntil(10000) { ui.waitForIdle(); sync.changed.value>0 && !sync.busy }
+        assertEquals(1,sync.selected.value.size)
+        return sync
+    }
+
     @Test fun savesPlaylistAndShowsGroup() {
         ui.onNodeWithText("Playlists").performScrollTo().performClick()
         waitText("Meu Flow")
         ui.onNodeWithText("Meu Flow").performClick()
-        waitText("Baixar playlist")
-        ui.onNodeWithText("Baixar playlist").performClick()
-        waitText("Meu Flow · 1 indisponíveis. Tente baixar novamente.")
+        val sync=startPlaylistSync()
+        ui.onNodeWithContentDescription("Manter baixada · desativar").performClick()
+        ui.onNodeWithText("Não remover baixadas").performClick()
+        ui.runOnIdle { assertEquals(0,sync.selected.value.size) }
         ui.onNodeWithContentDescription("Voltar").performClick()
         ui.onNodeWithText("Offline").assertIsDisplayed().performClick()
         waitText("Todas")
@@ -483,11 +526,10 @@ class BrowseUiTest {
         ui.onNodeWithText("Playlists").performScrollTo().performClick()
         waitText("Meu Flow")
         ui.onNodeWithText("Meu Flow").performClick()
-        waitText("Baixar playlist")
-        ui.onNodeWithText("Baixar playlist").performClick()
-        waitText("Baixado · remover")
-        ui.onNodeWithText("Baixado · remover").performClick()
-        waitText("Baixar playlist")
+        val sync=startPlaylistSync()
+        ui.onNodeWithContentDescription("Manter baixada · desativar").performClick()
+        ui.onNodeWithText("Remover").performClick()
+        ui.waitUntil(10000) { ui.waitForIdle(); sync.selected.value.isEmpty() && Offline(app.noBackupFilesDir,session).list().isEmpty() }
         assertEquals(0,Offline(app.noBackupFilesDir,session).list().size)
         val assets = app.api.assets!!
         assets.cache.deleteRecursively()
@@ -513,6 +555,66 @@ class BrowseUiTest {
         app.api.assets!!.offline = true
         assertEquals(true,runCatching { fetch(720) }.exceptionOrNull() is java.io.IOException)
         app.session = session
+    }
+
+    @Test fun joinAndLeaveServerJamPreservesQueue() {
+        val app=RuntimeEnvironment.getApplication() as Aurral
+        val session=app.session!!
+        ws=MockResponse().withWebSocketUpgrade(object:okhttp3.WebSocketListener() {
+            override fun onOpen(socket:okhttp3.WebSocket,response:okhttp3.Response) {
+                socket.send("""{"type":"connected","clientId":"phone"}""")
+            }
+        })
+        ui.runOnIdle {
+            player.setMediaItem(Track(8,2,"My song","Lua").media(session.url),5000)
+            app.lounge.attach(player)
+        }
+        ui.onNodeWithText("Mais").performClick()
+        ui.onNodeWithText("Jams").performClick()
+        ui.waitUntil(10000) { ui.onAllNodesWithText("Bob",substring=true).fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithText("Bob",substring=true).performClick()
+        ui.waitUntil(10000) { ui.waitForIdle(); player.currentMediaItem?.mediaId?.endsWith("/api/lounge/room1/stream/entry1")==true }
+        ui.runOnIdle {
+            assertEquals(3000L,player.currentPosition)
+            app.lounge.guest.stop()
+            assertEquals("My song",player.currentMediaItem?.song()?.title)
+            assertEquals(5000L,player.currentPosition)
+            assertEquals(false,player.playWhenReady)
+            app.lounge.attach(null)
+        }
+    }
+
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    @Test fun lookAheadServesWholeTrackWhenDisconnected() {
+        val app=RuntimeEnvironment.getApplication() as Aurral
+        val session=app.session!!
+        val track=Track(8,2,"Onda","Lua")
+        val uri=track.stream(session.url).toString()
+        val audio=object:androidx.media3.common.ForwardingPlayer(player) {
+            override fun isPlaying()=true
+        }
+        try {
+            app.streaming.edit().putBoolean("aheadMobile",true).putInt("mobile",96).putInt("wifi",96).apply()
+            ui.runOnIdle {
+                player.setMediaItems(listOf(Track(4,2,"Intro","Lua").media(session.url),track.media(session.url)))
+                app.ahead.attach(audio)
+            }
+            ui.waitUntil(10000) { app.ahead.lookup(session,uri)!=null }
+            app.api.blocked=true
+            val source=app.audioSources().createDataSource()
+            try {
+                source.open(androidx.media3.datasource.DataSpec.Builder().setUri(uri).build())
+                val bytes=ByteArray(6)
+                assertEquals(6,source.read(bytes,0,6))
+                assertEquals("abcdef",String(bytes))
+            } finally { source.close() }
+            assertEquals(listOf("96"),streamingRates.toList())
+            assertEquals(0,Offline(app.noBackupFilesDir,session).list().size)
+        } finally {
+            ui.runOnIdle { app.ahead.attach(null) }
+            app.api.blocked=false
+            app.streaming.edit().clear().apply()
+        }
     }
 
     @Test fun remoteScreenRoutesLibraryAndWaitsForPauseAck() {

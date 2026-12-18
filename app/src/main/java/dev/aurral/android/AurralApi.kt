@@ -76,7 +76,7 @@ class AurralApi(client: OkHttpClient = OkHttpClient()) {
         return http.forDestination(actual,address.takeIf { actual.host == url.host })
     }
 
-    private val streamPath = Regex("api/(library/stream/[0-9]+/[0-9]+|playlists/(staging-)?stream/[^/]+)")
+    private val streamPath = Regex("api/(lounge/[A-Za-z0-9_-]+/stream/[A-Za-z0-9_-]+|library/stream/[0-9]+/[0-9]+|playlists/(staging-)?stream/[^/]+)")
 
     fun streamCall(session: Session, request: Request): Call {
         val target = request.url

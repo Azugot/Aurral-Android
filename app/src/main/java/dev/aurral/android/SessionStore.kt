@@ -25,6 +25,7 @@ class Aurral : Application() {
     internal val streaming by lazy { getSharedPreferences("streaming",0) }
     internal val playbackSource = PlaybackSource(this)
     val api = AurralApi()
+    internal val ahead by lazy { LookAhead(this) }
     internal val lounge by lazy { Lounge(this) }
     internal val center = DownloadCenter()
     internal val playlistSync by lazy { PlaylistSync(this) }

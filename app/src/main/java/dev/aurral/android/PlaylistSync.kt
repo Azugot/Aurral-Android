@@ -61,7 +61,9 @@ internal class PlaylistSync(private val app: Aurral) {
         val key = digest("list:" + list.id)
         selections(owner).edit().putString(key,entry.toString()).apply()
         selected.value += key to list.name
-        schedule()
+        val immediate=permitted(owner) && !busy && foregroundBusy?.invoke()!=true
+        schedule(startNow=!immediate)
+        if(immediate) request(owner,list,automatic=true)
     }
 
     fun forget(owner: Session, key: String) {
@@ -71,7 +73,9 @@ internal class PlaylistSync(private val app: Aurral) {
         schedule()
     }
 
-    fun schedule() {
+    fun schedule() = schedule(startNow=true)
+
+    private fun schedule(startNow:Boolean) {
         val jobs = scheduler ?: return
         if (selected.value.isEmpty() || app.api.blocked) {
             jobs.cancel(PERIODIC)
@@ -82,7 +86,7 @@ internal class PlaylistSync(private val app: Aurral) {
             .setRequiredNetworkType(if (mobile) JobInfo.NETWORK_TYPE_ANY else JobInfo.NETWORK_TYPE_UNMETERED)
             .setRequiresStorageNotLow(true)
         jobs.schedule(builder(PERIODIC).setPeriodic(TimeUnit.HOURS.toMillis(hours.toLong())).setPersisted(true).build())
-        jobs.schedule(builder(IMMEDIATE).setMinimumLatency(1000L).build())
+        if(startNow) jobs.schedule(builder(IMMEDIATE).setMinimumLatency(1000L).build())
     }
 
     private fun permitted(owner: Session): Boolean {
@@ -96,13 +100,13 @@ internal class PlaylistSync(private val app: Aurral) {
     // share the same exclusion rule, including when Android wakes a cold process.
     private val manualScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
-    fun request(owner: Session, list: MusicList) {
+    fun request(owner: Session, list: MusicList, automatic:Boolean=false) {
         manualScope.launch {
             val result = when {
                 busy || foregroundBusy?.invoke() == true -> tr("Já existe uma operação em andamento.","Another operation is in progress.")
                 !permitted(owner) -> tr("Confira a conexão, o modo offline e o espaço livre.","Check your network, offline mode and free space.")
                 else -> try {
-                    if (sync(owner,list)) tr("Playlist sincronizada.","Playlist synced.")
+                    if (sync(owner,list,automatic)) tr("Playlist sincronizada.","Playlist synced.")
                     else tr("Sincronização incompleta.","Sync incomplete.")
                 } catch (e: CancellationException) { throw e }
                 catch (e: Exception) { message(e) }
@@ -111,7 +115,7 @@ internal class PlaylistSync(private val app: Aurral) {
         }
     }
 
-    suspend fun sync(owner: Session, single: MusicList? = null): Boolean {
+    suspend fun sync(owner: Session, single: MusicList? = null, automatic:Boolean=false): Boolean {
         if (busy || foregroundBusy?.invoke() == true || !permitted(owner)) return false
         running = currentCoroutineContext().job
         var complete = true
@@ -129,7 +133,7 @@ internal class PlaylistSync(private val app: Aurral) {
                     MusicList(data.getString("id"),name,data.getBoolean("flow"),null,false,
                         data.getBoolean("history"),browse=data.getString("browse"))
                 } ?: continue
-                fun removed() = single == null && key !in selected.value
+                fun removed() = (single == null || automatic) && key !in selected.value
                 try {
                     progress.value = tr("Sincronizando","Syncing") + " · " + name
                     val contents = app.api.contents(owner,list)
@@ -243,8 +247,8 @@ internal fun SyncSettings(sync: PlaylistSync, owner: Session) {
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Slider(free,{ free=it },valueRange=128f..4096f,steps=30,
         onValueChangeFinished={ sync.configure(sync.mobile,free.toInt()) })
-    if (selected.isEmpty()) Text(tr("Ative “Manter baixada” na playlist desejada.",
-        "Turn on “Keep downloaded” in a playlist."))
+    if (selected.isEmpty()) Text(tr("Use o ícone de download na playlist desejada.",
+        "Use the download icon on a playlist."))
     for ((key,name) in selected) {
         ListItem(headlineContent={ Text(name) },trailingContent={
             TextButton({ sync.forget(owner,key) }) { Text(tr("Desativar","Disable")) }

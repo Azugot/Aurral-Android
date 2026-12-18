@@ -3,7 +3,8 @@ package dev.aurral.android
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
+import androidx.compose.foundation.lazy.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -18,16 +19,28 @@ internal fun LoungePanel() {
     val host = app.lounge
     val room = host.room
     val clipboard = LocalClipboardManager.current
-    if (room == null) {
-        OutlinedButton(host::start,Modifier.fillMaxWidth(),enabled = !host.busy && !app.api.blocked) {
-            Text(if (host.busy) tr("Conectando…","Connecting…") else tr("Iniciar Lounge","Start Lounge"))
+    var picker by remember { mutableStateOf(false) }
+    if(picker) JamPicker { picker=false }
+    val guest=host.guest
+    if(guest.status.isNotBlank()) Text(guest.status)
+    if(guest.active) {
+        Row(verticalAlignment=Alignment.CenterVertically) {
+            Text("Jam · "+guest.room?.text("hostName"),Modifier.weight(1f))
+            TextButton({ guest.stop() }) { Text(tr("Sair","Leave")) }
+        }
+    } else if (room == null) {
+        TextButton({ picker=true },Modifier.fillMaxWidth(),enabled=!host.busy && !app.api.blocked && !guest.joining) {
+            Text(tr("Entrar em uma Jam","Join a Jam"))
+        }
+        OutlinedButton(host::start,Modifier.fillMaxWidth(),enabled = !host.busy && !app.api.blocked && !guest.joining) {
+            Text(if (host.busy) tr("Conectando…","Connecting…") else tr("Iniciar Jam","Start Jam"))
         }
     } else {
         Surface(shape = RoundedCornerShape(16.dp),color = Color.White.copy(alpha=.08f),contentColor = LocalContentColor.current) {
             Column(Modifier.padding(horizontal=12.dp)) {
                 Row(verticalAlignment=Alignment.CenterVertically) {
                     val count = room.optJSONArray("participants")?.length() ?: 0
-                    Text("● Lounge · $count " + tr("ouvintes","listeners"),Modifier.weight(1f))
+                    Text("● Jam · $count " + tr("ouvintes","listeners"),Modifier.weight(1f))
                     TextButton({ host.change(null) },enabled = !host.busy) { Text(tr("Encerrar","End")) }
                 }
                 val link = room.text("inviteUrl")
@@ -45,4 +58,47 @@ internal fun LoungePanel() {
         }
     }
     if (host.error.isNotBlank()) Text(host.error,style=MaterialTheme.typography.bodySmall)
+}
+
+@Composable
+internal fun JamPicker(close:()->Unit) {
+    val app=LocalContext.current.applicationContext as Aurral
+    val host=app.lounge
+    val guest=host.guest
+    var rooms by remember { mutableStateOf<List<org.json.JSONObject>?>(null) }
+    var error by remember { mutableStateOf("") }
+    var reload by remember { mutableIntStateOf(0) }
+    LaunchedEffect(reload) {
+        val owner=app.session ?: return@LaunchedEffect
+        error=""
+        try { rooms=host.call(owner,"GET").objects("lounges").filter { it.text("hostName")!=owner.username } }
+        catch(e:Exception) { error=message(e) }
+    }
+    Actions(close) {
+        Text(tr("Jams no servidor","Server Jams"),Modifier.padding(18.dp),style=MaterialTheme.typography.titleLarge)
+        if(guest.active || host.room!=null) {
+            LoungePanel()
+        } else {
+            if(error.isNotEmpty()) Text(error)
+            if(guest.status.isNotEmpty()) Text(guest.status)
+            if(guest.joining || rooms==null && error.isEmpty()) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if(rooms?.isEmpty()==true) Text(tr("Nenhuma sala aberta","No open rooms"),Modifier.padding(18.dp))
+            if(!guest.joining && !host.busy) {
+                rooms?.forEach { room ->
+                    Action(R.drawable.ic_radio,room.text("hostName")+" · "+room.optInt("listenerCount")+" · "+
+                        room.optJSONObject("currentTrack")?.text("title").orEmpty()) { host.join(room.text("id")) }
+                }
+                TextButton({ reload++ }) { Text(tr("Atualizar","Refresh")) }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun JamQueue(guest:JamListener,modifier:Modifier) {
+    LazyColumn(modifier) {
+        items(guest.room?.objects("queue").orEmpty()) { row ->
+            Column(Modifier.padding(10.dp)) { ItemTitle(row.text("title"),row.text("artist")) }
+        }
+    }
 }

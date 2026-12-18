@@ -28,6 +28,7 @@ internal class PlaybackSource(private val app: Aurral) : Player.Listener {
         origins.clear()
         retry = null
         app.lounge.attach(audio)
+        app.ahead.attach(audio)
         player = audio
         audio?.addListener(this)
     }

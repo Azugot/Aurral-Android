@@ -60,7 +60,7 @@ internal class RadioEngine(private val app: Aurral,private val player: Player): 
     }
     private fun fill() {
         val song = player.currentMediaItem ?: return
-        if (!enabled.value || player.hasNextMediaItem() || player.repeatMode != Player.REPEAT_MODE_OFF ||
+        if (app.lounge.guest.active || !enabled.value || player.hasNextMediaItem() || player.repeatMode != Player.REPEAT_MODE_OFF ||
             fetch?.isActive == true || attempted == song || app.api.assets?.offline == true) return
         attempted = song
         start(true)

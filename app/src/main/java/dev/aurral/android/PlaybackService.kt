@@ -90,6 +90,7 @@ fun Aurral.audioSources(): DataSource.Factory = DataSource.Factory {
     // A progressive source may reopen at a byte offset. Keep the same encoding
     // for all requests belonging to this item, even if the network changes.
     var selectedLocal: Boolean? = null
+    var cached: java.io.File? = null
     var rate: Int? = null
     var owner: Session? = null
     var files: Offline? = null
@@ -109,6 +110,11 @@ fun Aurral.audioSources(): DataSource.Factory = DataSource.Factory {
         val offline = files ?: Offline(app.noBackupFilesDir, session).also { files = it }
         val local = offline.resolve(uri)
             ?: app.indexedAudio(uri)?.takeIf { it.length() > 0 }
+        if (selectedLocal == null && local == null) cached = app.ahead.lookup(session,uri)
+        if (cached != null) {
+            app.playbackSource.record(uri,true,true)
+            return@ResolvingDataSource spec.withUri(android.net.Uri.fromFile(cached!!))
+        }
         val path = runCatching { local?.mediaUri() }.getOrNull()
         val preferred = selectedLocal ?: app.playbackSource.useLocal(uri)
         val useLocal = preferred && path != null && (path.scheme != "content" || runCatching {

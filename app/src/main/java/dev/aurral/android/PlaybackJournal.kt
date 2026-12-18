@@ -140,6 +140,7 @@ internal class PlaybackJournal(private val app: Aurral, private val player: Play
     }
 
     private fun save() {
+        if(app.lounge.guest.active) return
         val session = app.session ?: return
         if (!ready) return
         val now = SystemClock.elapsedRealtime()

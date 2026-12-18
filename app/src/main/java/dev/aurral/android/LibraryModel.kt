@@ -712,6 +712,12 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
             val add = !track.favorite
             app.listening.favorite(session,track,add)
             if (app.session !== session) return@submit null
+            reflectFavorite(key,add)
+            null
+        }
+    }
+
+    internal fun reflectFavorite(key:String,add:Boolean) {
             favoriteChanges.value += key to add
             // Requery saved views when returning to them, especially filtered favorites.
             tabs.remove(Tab.LIBRARY)
@@ -725,8 +731,6 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
                 }
             })
             if (!add && current.favorites && current.next != null) refresh()
-            null
-        }
     }
 
     fun offline(track: Track, remove: Boolean) {

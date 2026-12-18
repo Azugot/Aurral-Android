@@ -78,6 +78,9 @@ internal fun Appearance(changeTheme: () -> Unit, select: (PlayerStyle) -> Unit, 
                 }
                 Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("Miniplayer",style=MaterialTheme.typography.titleMedium)
+                    streamSwitch("miniPrevious",label=tr("Mostrar anterior","Show previous"))
+                    streamSwitch("miniNext",label=tr("Mostrar próxima","Show next"))
                     Text(tr("Tema do aplicativo", "App theme"),style = MaterialTheme.typography.titleMedium)
                     Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         listOf(tr("Claro", "Light"),tr("Escuro", "Dark"),"OLED").forEachIndexed { i,name ->

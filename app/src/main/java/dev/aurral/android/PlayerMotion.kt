@@ -1,5 +1,6 @@
 package dev.aurral.android
 
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.gestures.*
@@ -52,12 +53,24 @@ internal fun PlayingArt(path: String, modifier: Modifier, alternate: String = ""
 internal fun Modifier.skipSwipe(previous: () -> Unit, next: () -> Unit): Modifier {
     val threshold = with(LocalDensity.current) { 56.dp.toPx() }
     var distance by remember { mutableFloatStateOf(0f) }
-    return draggable(rememberDraggableState { distance += it }, Orientation.Horizontal,
-        onDragStarted = { distance = 0f }, onDragStopped = {
+    var dragging by remember { mutableStateOf(false) }
+    val offset by animateFloatAsState(distance, if (dragging) snap() else spring(stiffness=440f), label="Swipe")
+    return graphicsLayer {
+        translationX = offset.coerceIn(-size.width*.42f,size.width*.42f)
+        alpha = 1f - (kotlin.math.abs(translationX)/size.width.coerceAtLeast(1f))
+    }.draggable(rememberDraggableState { distance += it }, Orientation.Horizontal,
+        onDragStarted = { dragging=true; distance = 0f }, onDragStopped = {
             if (distance > threshold) previous()
             if (distance < -threshold) next()
+            dragging=false
+            distance=0f
         })
 }
+
+// Consume a horizontal drag on the lyrics face so releasing it cannot trigger a tap.
+@Composable
+internal fun Modifier.ignoreHorizontalDrag():Modifier =
+    draggable(rememberDraggableState { },Orientation.Horizontal)
 
 @Composable
 internal fun Modifier.playerSwipe(up: () -> Unit = {}, down: () -> Unit = {}): Modifier {
@@ -87,4 +100,29 @@ internal fun SlidingPanel(content: @Composable (Modifier, (() -> Unit) -> Unit) 
             }
         }
     }
+}
+
+@Composable
+internal fun MiniTitle(title:String, artist:String) {
+    Text(title,Modifier.basicMarquee(iterations=Int.MAX_VALUE),maxLines=1,
+        fontWeight=androidx.compose.ui.text.font.FontWeight.SemiBold)
+    Text(artist,Modifier.basicMarquee(iterations=Int.MAX_VALUE),maxLines=1,
+        style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+@Composable
+internal fun streamSwitch(key:String, default:Boolean=true, label:String?=null):Boolean {
+    val prefs=androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("streaming",0)
+    var checked by remember(key) { mutableStateOf(prefs.getBoolean(key,default)) }
+    DisposableEffect(key,prefs) {
+        val listener=android.content.SharedPreferences.OnSharedPreferenceChangeListener { p,k ->
+            if(k==key) checked=p.getBoolean(key,default)
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+    if(label!=null) ListItem(headlineContent={ Text(label) },trailingContent={
+        Switch(checked,{ prefs.edit().putBoolean(key,it).apply() })
+    })
+    return checked
 }

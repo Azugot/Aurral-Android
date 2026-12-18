@@ -21,18 +21,22 @@ Requires **Android 8.0 or later** and an account on an Aurral server. The client
 [Sponsor them](https://github.com/sponsors/lklynet/) or [Buy them a coffee!](https://buymeacoffee.com/lkly)
 
 ## AI Disclosure
-This was developed using AI, mostly by GPT Astra. If this is a deal-breaker for you, I strongly recomend the official [Aurral Pocket](https://github.com/dylfrancis/aurral-pocket).
+This was developed using AI, mostly by GPT Astra. If this is a deal-breaker for you, I strongly recommend the official [Aurral Pocket](https://github.com/dylfrancis/aurral-pocket).
 
 ## Personal note
-I am treating this as a personal project, but feel free to submit requests and issues. This project is under [The Unlicense](LICENSE), so do wathever you want with it. Apart from the libs used this is to be treated as Public Domain.
+I am treating this as a personal project, but feel free to submit requests and issues. This project is under [The Unlicense](LICENSE), so do whatever you want with it. Apart from the libs used this is to be treated as Public Domain.
 
 ## Screenshots
 
-Screenshots of the Android app in English, using a sample library. The app also supports Brazilian Portuguese.
+The Android app in English with a sample library, captured from **0.20.0-dev**. Brazilian Portuguese is also available. Select any screenshot to open it at full size.
 
-| Library overview | Playlist | Now playing | Listening profile |
+| Library | Playlist | Now playing | Save to playlists |
 | :---: | :---: | :---: | :---: |
-| <img src="docs/screenshots/overview.png" width="190" alt="Library with genre shortcuts and album shelves"> | <img src="docs/screenshots/playlist.png" width="190" alt="Playlist with playback actions and track availability"> | <img src="docs/screenshots/player.png" width="190" alt="Expanded player with track details, lyrics and playback controls"> | <img src="docs/screenshots/profile.png" width="190" alt="Listening profile with period filters, top tracks and stats"> |
+| <a href="docs/screenshots/overview.png"><img src="docs/screenshots/overview.png" width="190" alt="Genres and recently added music"></a> | <a href="docs/screenshots/playlist.png"><img src="docs/screenshots/playlist.png" width="190" alt="Download, shuffle and playback controls alongside track availability"></a> | <a href="docs/screenshots/player.png"><img src="docs/screenshots/player.png" width="190" alt="Artwork, synchronized lyrics and player controls"></a> | <a href="docs/screenshots/picker.png"><img src="docs/screenshots/picker.png" width="190" alt="Liked songs, playlist search and multiple selection"></a> |
+
+| Listening profile | Settings | Streaming quality |
+| :---: | :---: | :---: |
+| <a href="docs/screenshots/profile.png"><img src="docs/screenshots/profile.png" width="190" alt="Top artists, tracks and listening stats"></a> | <a href="docs/screenshots/settings.png"><img src="docs/screenshots/settings.png" width="190" alt="Playback, experience and account preferences"></a> | <a href="docs/screenshots/streaming.png"><img src="docs/screenshots/streaming.png" width="190" alt="Preload count, mobile data switch, preferred source and bitrate limits"></a> |
 
 ## Getting started
 
@@ -57,17 +61,18 @@ Screenshots of the Android app in English, using a sample library. The app also 
 
 ### Listen and control playback
 
-- **Lounge** lets you host a listening session from the queue while playing on this phone. Start a Lounge, copy the invitation when the server provides one, allow listeners to add tracks, or end the room. Requires an Aurral server with Lounge and WebSocket support.
+- **Jams** use Aurral Lounge. Host from the playback queue, or join another user’s room through **More → Jams** on the same server. Listeners follow the host’s playback and can submit tracks when allowed. Leaving restores your own queue paused. Requires Lounge and WebSocket support.
+- **Look ahead** temporarily caches the next two full tracks in playback order. In **Settings → Streaming quality**, choose 0–8 tracks. Set the slider to zero to disable it. Mobile preloading is off by default. A fully cached track in the current queue can play after a disconnection. Use downloads for permanent offline access. Jumpy Shuffle skips preloading because the next track is unknown.
+- **Player gestures** let you swipe left or right on the miniplayer or full player artwork. Turn the cover over to read lyrics without accidental skips. Hide either skip button in **Settings → Appearance**. Swiping still works with both buttons hidden.
+- **Save to playlists** shows existing memberships and likes. Search, sort, select multiple playlists or create one, then tap **Done** to apply changes.
 - **Pending requests** show a clock beside unavailable tracks. Individual and bulk actions skip requests already in progress.
-
-
-- **Mini player and Now Playing** show artwork, download status and playback controls. Swipe left or right to skip tracks, or tap the artwork or title to expand it. In Now Playing, like a track, add it to a playlist or open Track details to see the current source and available audio format, bitrate and sample rate. Tap the song title to open its release, or tap the artist name to open their page. If several artists are credited, choose one from the artist picker.
+- **Mini player and Now Playing** show artwork, download status and playback controls. Tap the miniplayer to expand it. Long titles and artist credits scroll automatically. In Now Playing, like a track, add it to a playlist or open Track details to see the current source and available audio format, bitrate and sample rate. Tap the song title to open its release, or tap the artist name to open their page. If several artists are credited, choose one from the artist picker.
 - **Queue and radio** let you play a track next, append it, jump to it, drag upcoming tracks to reorder them, or clear the upcoming queue. Reordering a shuffled queue keeps the displayed order and turns off shuffle. Use shuffle, repeat, autoplay or track radio to keep listening.
 - **Jumpy Shuffle** is optional. Enable **More → Settings → Quality of life (QOL) → Allow Jumpy Shuffle**, turn on repeat and tap Shuffle five times in the expanded Android player. Each advance draws from the whole queue, so the current song can play again. Tap Jumpy, turn off repeat or disable the setting to leave this mode.
 - **Nocapella and Nostrumental** in Quality of life filter the current queue on this device and new additions. They look for explicit version labels like “Song (A Cappella)” or “Song – Instrumental”, leaving unmarked compositions alone. The app looks for the same title and artist in downloads, then the queue and server library when online. If the original is missing, only the queue entry is removed. Turning off a filter stops future changes. It does not undo previous edits.
 - **Home screen widgets** come in two sizes. Add Aurral from your launcher's widget picker for playback controls and cover art, or choose Aurral · Recent for up to eight recent song shortcuts. Android controls the appearance of the lock-screen media card.
 - **Always-on display** is available from the full-screen player’s settings. It dims the display and moves the clock, title and artist periodically. Tap to exit. This mode keeps the screen awake with the app open and uses more battery than locking the phone.
-- **Lyrics** appear beneath the artwork when available. Tap the cover to flip to the detailed view, or tap the music notes to open full-page lyrics. Synced lyrics follow playback.
+- **Lyrics** appear beneath the artwork when available. Tap the cover to flip to the detailed view, or tap the microphone to open full-page lyrics. Synced lyrics follow playback.
 - **Full-screen player** offers Minimal and Tabbed layouts with Chill, Beat or black backgrounds. Beat uses local audio. The top controls fade after inactivity and return when you touch the screen.
 - **Playback devices** let you control an Aurral player on the same account. Use **Move playback** to transfer the current track, position and queue between Android and another player, or between two remote players. The transfer replaces the destination queue. Enable incoming control under **Settings → Server** while the Android app is open.
 
@@ -95,7 +100,7 @@ Open **More → Settings** to manage appearance, streaming quality, offline list
 
 ### Keep a playlist downloaded
 
-Open the playlist menu and choose **Sync now** for a single refresh or **Keep downloaded** for recurring downloads. Track progress in **More → Download manager**. Android checks roughly every six hours by default. Choose 1, 3, 6, 12 or 24 hours in Offline listening. Power and network constraints can delay a check. Use **Settings → Offline listening** to request a sync, allow mobile data or change the free-space reserve (512 MB by default). By default sync requires unmetered Wi-Fi. It uses your download quality, reuses matching copies and leaves existing audio in place when tracks leave a playlist or you disable sync.
+Tap the playlist download icon for recurring downloads, or choose **Sync now** from the menu for a single refresh. Tap the icon again to stop syncing and either keep the files or remove exclusive downloads. Track progress in **More → Download manager**. Android checks roughly every six hours by default. Choose 1, 3, 6, 12 or 24 hours in Offline listening. Power and network constraints can delay a check. Use **Settings → Offline listening** to request a sync, allow mobile data or change the free-space reserve (512 MB by default). By default sync requires unmetered Wi-Fi. It uses your download quality, reuses matching copies and keeps local files when tracks leave the playlist. Choose **Keep downloaded tracks** to stop automatic sync without removing files.
 
 ### Find music already on your phone
 
@@ -107,7 +112,7 @@ The app compares the track title, artist, album, duration and file size with you
 
 Music is saved to **Download/Aurral/<album>** by default. Tracks without an album go in **Singles**. The same layout applies in a custom folder. When a file goes missing, Aurral checks subfolders for a unique match by filename suffix and file size. Keep the suffix if you move a song. Under **Settings → Offline listening → Choose folder**, select or create a folder such as **Internal storage → Aurral**. Tap **Move existing downloads** to move existing files too. Use a local folder visible to your other music players. On Android 8 and 9, allow storage access. Existing supported downloads migrate on startup. Each track needs temporary free space while it moves. Unrecognized formats stay private. Removing a file downloaded by Aurral also deletes its shared copy. Files linked by a scan are preserved.
 
-Use **Save offline** on a track or the download button on an album or playlist. A circled arrow marks music available on the phone. Select **Offline** in Library and narrow the results to albums, playlists or tracks. Clear the Downloads filter while disconnected to see previously opened collections, including those without local audio. Dimmed songs are skipped in playback. Long-press a cover or tap its three dots for queue, download and sharing options. Owners can rename editable playlists. Downloaded playlists are snapshots. To pick up later edits, remove the local collection and download it again while connected.
+Use **Save offline** on a track or the download button on an album or playlist. A circled arrow marks music available on the phone. Select **Offline** in Library and narrow the results to albums, playlists or tracks. Clear the Downloads filter while disconnected to see previously opened collections, including those without local audio. Dimmed songs are skipped in playback. Long-press a cover or tap its three dots for queue, download and sharing options. Owners can rename editable playlists. Use **Sync now** to fetch new playlist tracks without downloading existing copies again.
 
 While online, open an album, EP, single or playlist and choose **Request missing tracks** to send the missing songs to your Aurral server. Review the count before confirming. Tap **+** next to a dimmed song to request it individually. Your account needs the server’s `addAlbum` permission. The app can only identify tracks returned by the server or its release catalog. Server requests are separate from saving files to your phone.
 
@@ -125,7 +130,7 @@ With **Save space** enabled, **Download while compressing** lets one song downlo
 - **Private DNS** — Keep the HTTPS hostname and enter the proxy’s private IPv4 address under Manual DNS. The certificate must match the hostname. Debug builds also trust user-installed certificate authorities.
 - **HTTP** — Cleartext connections are limited to private IPv4, shared VPN addresses and loopback. For example, `http://192.168.1.50:3001/` can work on a trusted LAN. HTTP exposes credentials, tokens and audio to network observers. Prefer HTTPS.
 - **Remote player missing** — Check that both devices use the same account and that your reverse proxy supports WebSockets.
-- **Session security** — Session credentials are encrypted using Android Keystore. Aurral 3.4.0 requires the session token in the WebSocket handshake URL for remote playback. Configure reverse proxies to omit query strings from access logs. If you sign out offline, revoke the session on your server as well.
+- **Session security** — Session credentials are encrypted using Android Keystore. Aurral 3.4.0 requires the session token in the WebSocket handshake URL for remote playback and Jams. Configure reverse proxies to omit query strings from access logs. If you sign out offline, revoke the session on your server as well.
 
 This release supports one account at a time. Direct OIDC login and Android Auto are not included. Lyrics, artwork, recommendations and review actions depend on server data and permissions.
 

@@ -109,7 +109,7 @@ suspend fun AurralApi.addTrack(session: Session, track: Track, list: MusicList?,
         base.withId(list.id).newBuilder().addPathSegment("tracks").build()
     }
     val response = request(url, session.token, body, session.routeIp)
-    if (!response.optBoolean("success", true)) throw IOException()
+    if (!response.optBoolean("success", true) || response.objects("rejected").isNotEmpty()) throw IOException()
 }
 
 private fun JSONObject.row(): JobRow {

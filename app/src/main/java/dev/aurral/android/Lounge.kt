@@ -27,12 +27,16 @@ internal class Lounge(private val app: Aurral) {
     var error by mutableStateOf("")
         private set
 
+    val guest=JamListener(app,this)
+    fun join(id:String) { player?.let { guest.join(id,it) } }
+
     fun attach(audio: Player?) {
         if (player !== audio) reset()
         player = audio
     }
 
     fun reset() {
+        guest.stop()
         hosting?.cancel()
         hosting = null
         room = null
@@ -43,7 +47,7 @@ internal class Lounge(private val app: Aurral) {
         error = ""
     }
 
-    private suspend fun call(owner: Session, verb: String, path: String = "", body: JSONObject? = null): JSONObject {
+    internal suspend fun call(owner: Session, verb: String, path: String = "", body: JSONObject? = null): JSONObject {
         check(app.session === owner)
         val url = owner.url.resolve("api/lounge$path")!!
         return app.api.request(url,owner.token,body,owner.routeIp,verb=verb)
@@ -93,7 +97,7 @@ internal class Lounge(private val app: Aurral) {
     fun start() {
         val owner = app.session ?: return
         val audio = player ?: return
-        if (busy || hosting?.isActive == true) return
+        if (guest.active || guest.joining || busy || hosting?.isActive == true) return
         busy = true
         error = ""
         hosting = scope.launch {
@@ -132,7 +136,7 @@ internal class Lounge(private val app: Aurral) {
         }
     }
 
-    private suspend fun host(owner: Session, audio: Player) {
+    fun listen(owner:Session):Pair<Channel<JSONObject>,WebSocket> {
         val events = Channel<JSONObject>(64)
         val url = (app.api.routes?.active?.value ?: owner.url).resolve("ws")!!.newBuilder().apply {
             owner.token?.let { addQueryParameter("token",it) }
@@ -142,12 +146,17 @@ internal class Lounge(private val app: Aurral) {
             override fun onMessage(webSocket: WebSocket, text: String) {
                 if (text.length > 2_000_000) { events.close(IOException()); return }
                 val event = runCatching { JSONObject(text) }.getOrNull() ?: return
-                if (event.text("type") in setOf("connected","lounge_state","lounge_ended") && !events.trySend(event).isSuccess)
+                if (event.text("type") in setOf("connected","lounge_sync","lounge_state","lounge_ended") && !events.trySend(event).isSuccess)
                     events.close(IOException())
             }
             override fun onFailure(webSocket: WebSocket,t: Throwable,response: Response?) { events.close(IOException(t)) }
             override fun onClosing(webSocket: WebSocket,code: Int,reason: String) { events.close(IOException()) }
         })
+        return events to socket
+    }
+
+    private suspend fun host(owner: Session, audio: Player) {
+        val (events,socket) = listen(owner)
         var dirty = true
         val listener = object : Player.Listener {
             override fun onEvents(player: Player, events: Player.Events) {
