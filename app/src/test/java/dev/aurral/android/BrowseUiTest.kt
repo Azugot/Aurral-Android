@@ -199,6 +199,8 @@ class BrowseUiTest {
         waitText("Tocando agora")
         ui.onNodeWithContentDescription("Fila de reprodução").performClick()
         waitText("Fim")
+        ui.onNodeWithText("Iniciar Jam").assertDoesNotExist()
+        ui.onNodeWithText("Entrar em uma Jam").assertDoesNotExist()
         ui.onNodeWithContentDescription("Remover da fila").performClick()
         ui.runOnIdle { assertEquals(1, player.mediaItemCount) }
     }
@@ -570,13 +572,18 @@ class BrowseUiTest {
             app.lounge.attach(player)
         }
         ui.onNodeWithText("Mais").performClick()
-        ui.onNodeWithText("Jams").performClick()
+        ui.onNodeWithText("Dispositivos").performClick()
+        ui.onNodeWithText("Iniciar Jam").assertIsDisplayed()
+        ui.onNodeWithText("Entrar em uma Jam").performClick()
         ui.waitUntil(10000) { ui.onAllNodesWithText("Bob",substring=true).fetchSemanticsNodes().isNotEmpty() }
         ui.onNodeWithText("Bob",substring=true).performClick()
         ui.waitUntil(10000) { ui.waitForIdle(); player.currentMediaItem?.mediaId?.endsWith("/api/lounge/room1/stream/entry1")==true }
         ui.runOnIdle {
             assertEquals(3000L,player.currentPosition)
-            app.lounge.guest.stop()
+        }
+        waitText("Jam · Bob")
+        ui.onNode(hasText("Sair") and hasAnyAncestor(isDialog())).performClick()
+        ui.runOnIdle {
             assertEquals("My song",player.currentMediaItem?.song()?.title)
             assertEquals(5000L,player.currentPosition)
             assertEquals(false,player.playWhenReady)

@@ -530,11 +530,8 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
         if (showCenter) DownloadPanel(model) { showCenter=false }
         val review by model.review.collectAsState()
         review?.let { ReviewDialog(it) }
-        var jams by remember { mutableStateOf(false) }
-        if(jams) JamPicker { jams=false }
         if (more) Actions({ more = false }) {
             Action(R.drawable.ic_glass, tr("Buscar","Search")) { more = false; model.select(Tab.SEARCH) }
-            if(!disconnected && !route.selected) Action(R.drawable.ic_radio,"Jams") { more=false; jams=true }
             Action(R.drawable.ic_person_line, tr("Perfil","Profile")) { more = false; model.profile() }
             if(!disconnected) Action(R.drawable.ic_discover,"Flows",true) { more=false; flowId="" }
             Action(R.drawable.ic_download,tr("Central de downloads","Download manager")) { more=false; showCenter=true }

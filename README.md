@@ -61,7 +61,7 @@ The Android app in English with a sample library, captured from **0.20.0-dev**. 
 
 ### Listen and control playback
 
-- **Jams** use Aurral Lounge. Host from the playback queue, or join another user’s room through **More → Jams** on the same server. Listeners follow the host’s playback and can submit tracks when allowed. Leaving restores your own queue paused. Requires Lounge and WebSocket support.
+- **Jams** use Aurral Lounge. Open **Devices** from the player or **More → Devices**. Choose **Start Jam** or **Join a Jam** at the bottom to listen together on the same server. Manage the session in Devices. Listeners follow the host’s playback and can submit tracks when allowed. Leaving restores your own queue paused. Requires Lounge and WebSocket support.
 - **Look ahead** temporarily caches the next two full tracks in playback order. In **Settings → Streaming quality**, choose 0–8 tracks. Set the slider to zero to disable it. Mobile preloading is off by default. A fully cached track in the current queue can play after a disconnection. Use downloads for permanent offline access. Jumpy Shuffle skips preloading because the next track is unknown.
 - **Player gestures** let you swipe left or right on the miniplayer or full player artwork. Turn the cover over to read lyrics without accidental skips. Hide either skip button in **Settings → Appearance**. Swiping still works with both buttons hidden.
 - **Save to playlists** shows existing memberships and likes. Search, sort, select multiple playlists or create one, then tap **Done** to apply changes.

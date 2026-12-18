@@ -29,11 +29,14 @@ internal fun LoungePanel() {
             TextButton({ guest.stop() }) { Text(tr("Sair","Leave")) }
         }
     } else if (room == null) {
-        TextButton({ picker=true },Modifier.fillMaxWidth(),enabled=!host.busy && !app.api.blocked && !guest.joining) {
-            Text(tr("Entrar em uma Jam","Join a Jam"))
-        }
-        OutlinedButton(host::start,Modifier.fillMaxWidth(),enabled = !host.busy && !app.api.blocked && !guest.joining) {
-            Text(if (host.busy) tr("Conectando…","Connecting…") else tr("Iniciar Jam","Start Jam"))
+        val enabled = !host.busy && !app.api.blocked && !guest.joining
+        Row(Modifier.fillMaxWidth(),horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(host::start,Modifier.weight(1f),enabled = enabled) {
+                Text(if (host.busy) tr("Conectando…","Connecting…") else tr("Iniciar Jam","Start Jam"))
+            }
+            OutlinedButton({ picker=true },Modifier.weight(1f),enabled = enabled) {
+                Text(tr("Entrar em uma Jam","Join a Jam"))
+            }
         }
     } else {
         Surface(shape = RoundedCornerShape(16.dp),color = Color.White.copy(alpha=.08f),contentColor = LocalContentColor.current) {
@@ -68,6 +71,7 @@ internal fun JamPicker(close:()->Unit) {
     var rooms by remember { mutableStateOf<List<org.json.JSONObject>?>(null) }
     var error by remember { mutableStateOf("") }
     var reload by remember { mutableIntStateOf(0) }
+    LaunchedEffect(guest.active) { if (guest.active) close() }
     LaunchedEffect(reload) {
         val owner=app.session ?: return@LaunchedEffect
         error=""

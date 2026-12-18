@@ -342,6 +342,17 @@ internal fun RemotePanel(session: Session, player: Player?, route: RemoteRoute, 
             }) { Text(tr("Mover", "Move")) } }, dismissButton = { TextButton({ transfer = "" }) { Text(tr("Cancelar", "Cancel")) } })
         return
     }
+    var localItem by remember(player) { mutableStateOf(player?.currentMediaItem) }
+    DisposableEffect(player) {
+        val listener = object : Player.Listener {
+            override fun onMediaItemTransition(item: androidx.media3.common.MediaItem?, reason: Int) {
+                localItem = item
+            }
+        }
+        player?.addListener(listener)
+        onDispose { player?.removeListener(listener) }
+    }
+    val jamActive = app.lounge.room != null || app.lounge.busy || app.lounge.guest.active || app.lounge.guest.joining
     val dark = MaterialTheme.colorScheme.isDark
     SlidingPanel { panel, exit ->
     val hide = { exit(::collapse) }
@@ -356,7 +367,11 @@ internal fun RemotePanel(session: Session, player: Player?, route: RemoteRoute, 
                         RoundedCornerShape(topStart = 18.dp,topEnd = 18.dp))
                     .navigationBarsPadding().verticalScroll(rememberScrollState()).padding(8.dp)) {
                     if (pending.isNotEmpty() || (devices == null && error.isBlank())) LinearProgressIndicator(Modifier.fillMaxWidth())
-                    DeviceOption(tr("Este dispositivo", "This device"),tr("Aurral no Android", "Aurral on Android"),target.isEmpty(),pending.isEmpty()) {
+                    val localSong = localItem?.song()
+                    val detail = localSong?.let { listOf(it.title,it.artist).filter(String::isNotBlank).joinToString(" · ") }
+                    DeviceOption(tr("Este dispositivo", "This device"),detail.orEmpty().ifBlank {
+                        tr("Sem reprodução", "No playback")
+                    },target.isEmpty(),pending.isEmpty()) {
                         if (target.isEmpty()) exit(dismiss) else switchTo("")
                     }
                     if (error.isNotBlank()) {
@@ -371,7 +386,7 @@ internal fun RemotePanel(session: Session, player: Player?, route: RemoteRoute, 
                         val title = d.text("trackTitle")
                         val status = if (title.isBlank()) tr("Sem reprodução", "No playback") else
                             (if (d.optBoolean("isPlaying")) tr("Tocando", "Playing") else tr("Pausado", "Paused")) + " · " + title
-                        DeviceOption(name,status,target == id,pending.isEmpty()) {
+                        DeviceOption(name,status,target == id,pending.isEmpty() && !jamActive) {
                             if (target == id) hide() else switchTo(id)
                         }
                         if (now != null && target.isNotEmpty() && target != id) {
@@ -381,7 +396,7 @@ internal fun RemotePanel(session: Session, player: Player?, route: RemoteRoute, 
                                 transfer = "relay"
                             }
                         }
-                        if (player != null && player.mediaItemCount > 0 && (target.isEmpty() || target == id)) {
+                        if (!jamActive && player != null && player.mediaItemCount > 0 && (target.isEmpty() || target == id)) {
                             DeviceOption(tr("Mover reprodução para $name", "Move playback to $name"),tr("Substituir fila e mover", "Replace queue and move"),false,pending.isEmpty(),true) {
                                 destination = id
                                 transfer = "out"
@@ -393,6 +408,13 @@ internal fun RemotePanel(session: Session, player: Player?, route: RemoteRoute, 
                         false,pending.isEmpty(),true) { transfer = "in" }
                     if (target.isNotEmpty() && now == null && state != null)
                         TextButton(hide) { Text(tr("Escolher uma faixa", "Choose a track")) }
+                    if (target.isEmpty() && player != null) {
+                        HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                        LoungePanel()
+                    } else if (target.isNotEmpty()) {
+                        Text(tr("Volte a este dispositivo para iniciar ou entrar em uma Jam.",
+                            "Switch back to this device to start or join a Jam."),Modifier.padding(12.dp))
+                    }
                 }
             }
         }
