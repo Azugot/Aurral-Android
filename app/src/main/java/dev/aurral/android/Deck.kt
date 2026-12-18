@@ -39,6 +39,22 @@ internal fun Deck(song: Track, playing: Boolean, position: Long, duration: Long,
     var minimal by remember { mutableStateOf(prefs.getBoolean("minimal",false)) }
     var mode by remember { mutableIntStateOf(prefs.getInt("visualizer",0)) }
     var options by remember { mutableStateOf(false) }
+    var trackMenu by remember(song.key) { mutableStateOf(false) }
+    var addTrack by remember(song.key) { mutableStateOf(false) }
+    val queueAction = LocalQueue.current
+    val context = LocalContext.current
+    val app = context.applicationContext as Aurral
+    val session = app.session
+    if (trackMenu && model != null) {
+        val pending by model.pending.collectAsState()
+        val saved = song.key in LocalDownloads.current || song.id > 0 && song.id.toString() in LocalDownloads.current
+        TrackActions(song,saved,"save:"+song.key in pending,{trackMenu=false},
+            { queueAction(listOf(song),it) },{ addTrack=true },{ model.offline(song,saved) })
+    }
+    if (addTrack && session != null) PlaylistPicker(session,song.copy(job=null),{addTrack=false}) {
+        addTrack=false
+        model?.playlistChanged()
+    }
     var showQueue by rememberSaveable { mutableStateOf(false) }
     var flipped by rememberSaveable(song.key) { mutableStateOf(false) }
     var lyricsOnly by rememberSaveable { mutableStateOf(false) }
@@ -204,7 +220,7 @@ internal fun Deck(song: Track, playing: Boolean, position: Long, duration: Long,
                             if(!immersive) Text(if(queueVisible) tr("A seguir", "Up next") else tr("Tocando agora", "Now playing"),Modifier.weight(1f),textAlign=TextAlign.Center,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis)
                             else Spacer(Modifier.weight(1f))
                             if (!immersive && device == null) PlaybackInfo(song)
-                            if(!immersive) IconButton({showQueue=!queueVisible}) { Icon(painterResource(R.drawable.ic_queue),tr("Fila de reprodução", "Playback queue")) }
+                            if(!immersive) IconButton({trackMenu=true},enabled=model!=null) { Icon(Icons.Default.MoreVert,tr("Opções da música atual", "Current track options")) }
                             else {
                                 IconButton(devices) { Icon(painterResource(R.drawable.ic_devices),tr("Dispositivos", "Devices")) }
                                 IconButton({options=true}) { Icon(Icons.Default.Settings,tr("Estilo e visualizador", "Layout and visualizer")) }
@@ -247,7 +263,7 @@ internal fun Deck(song: Track, playing: Boolean, position: Long, duration: Long,
                                     }
                                 }
                                 Text(if(flipped) "" else current.ifBlank { if (lines.isNullOrEmpty()) "" else tr("Toque na capa para ver a letra","Tap the cover for lyrics") },
-                                    Modifier.fillMaxWidth().clickable(enabled=!flipped) { flipped=true }.padding(vertical=9.dp),
+                                    Modifier.fillMaxWidth().semantics { contentDescription=tr("Área da letra","Lyrics area") }.clickable(onClickLabel=if(flipped) tr("Mostrar capa","Show cover") else tr("Mostrar letra","Show lyrics")) { flipped=!flipped }.padding(vertical=9.dp),
                                     textAlign=TextAlign.Center,minLines=2,maxLines=2,overflow=TextOverflow.Ellipsis,fontSize=14.sp,fontWeight=FontWeight.SemiBold)
                                 Row(verticalAlignment=Alignment.CenterVertically) {
                                     Box(Modifier.weight(1f)) { title() }

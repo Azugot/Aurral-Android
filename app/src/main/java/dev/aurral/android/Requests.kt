@@ -57,3 +57,48 @@ internal fun RequestCollection(page:Screen,model:LibraryModel) {
         confirmButton={TextButton({confirm=false;model.requestMissing(page)}) {Text(tr("Solicitar","Request"))}},
         dismissButton={TextButton({confirm=false}) {Text(tr("Cancelar","Cancel"))}})
 }
+
+@Composable
+internal fun CatalogReleaseTracks(session:Session,release:Release,model:LibraryModel,close:()->Unit) {
+    val app=androidx.compose.ui.platform.LocalContext.current.applicationContext as Aurral
+    var rows by remember(release) { mutableStateOf<List<PlaylistEntry>?>(null) }
+    var error by remember(release) { mutableStateOf("") }
+    val waiting by model.waiting.collectAsState()
+    val pending by model.pending.collectAsState()
+    LaunchedEffect(release) {
+        try {
+            val url=session.url.resolve("api/library/tracks")!!.newBuilder()
+                .addQueryParameter("releaseGroupMbid",release.mbid)
+                .addQueryParameter("artistName",release.artist).addQueryParameter("albumTitle",release.title).build()
+            rows=app.api.request(url,session.token,routeIp=session.routeIp,array=true).objects("items").mapIndexedNotNull { i,row ->
+                val title=row.text("title").ifBlank { row.text("trackName") }
+                if(title.isBlank()) null else PlaylistEntry("catalog:$i",title,row.text("artistName").ifBlank { release.artist },false,release.title)
+            }
+        } catch(e:kotlinx.coroutines.CancellationException) { throw e }
+        catch(e:Exception) { error=message(e) }
+    }
+    androidx.compose.ui.window.Dialog(close) {
+        Surface(shape=androidx.compose.foundation.shape.RoundedCornerShape(20.dp)) {
+            Column(Modifier.fillMaxWidth().heightIn(max=600.dp).padding(16.dp)) {
+                Text(release.title,style=MaterialTheme.typography.titleLarge)
+                Text(release.artist,style=MaterialTheme.typography.bodyMedium)
+                if(rows==null && error.isEmpty()) LinearProgressIndicator(Modifier.fillMaxWidth())
+                if(error.isNotEmpty()) Text(error,color=MaterialTheme.colorScheme.error)
+                if(rows?.isEmpty()==true) Text(tr("Nenhuma faixa encontrada.","No tracks found."))
+                androidx.compose.foundation.lazy.LazyColumn(Modifier.weight(1f,fill=false)) {
+                    items(rows?.size ?: 0) { i ->
+                        val row=rows!![i]
+                        val queued=row.requestKey in waiting
+                        ListItem(headlineContent={Text(row.title)},supportingContent={Text(row.artist)},trailingContent={
+                            IconButton({ model.requestSong(row,release.title,null) },enabled=!queued && row.requestKey !in pending) {
+                                Icon(androidx.compose.ui.res.painterResource(if(queued) R.drawable.ic_clock else R.drawable.ic_download),
+                                    if(queued) tr("Solicitada","Requested") else tr("Solicitar música","Request song"))
+                            }
+                        })
+                    }
+                }
+                TextButton(close) { Text(tr("Fechar","Close")) }
+            }
+        }
+    }
+}

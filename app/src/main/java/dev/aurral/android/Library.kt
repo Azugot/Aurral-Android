@@ -88,6 +88,7 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
     val route = remember(session) { RemoteRoute() }
     var remote by rememberSaveable { mutableStateOf(false) }
     var chosen by remember { mutableStateOf<Track?>(null) }
+    var catalogRelease by remember { mutableStateOf<Release?>(null) }
     var reload by remember { mutableIntStateOf(0) }
     var editing by remember { mutableStateOf(false) }
     var flowId by remember { mutableStateOf<String?>(null) }
@@ -483,7 +484,7 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
                                     }
                                 }
                                 items(screen.cards, key = { "c${it.id}" }) { ItemRow(it, model::open) }
-                                if (searching || screen.kind == "artistCatalog") catalogRows(screen, model, pending, requested) { confirm = it }
+                                if (searching || screen.kind == "artistCatalog") catalogRows(screen, model, pending, requested, { catalogRelease = it }) { confirm = it }
                                 item {
                                     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
                                         when {
@@ -562,6 +563,7 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
                 scope.launch { notices.showSnackbar(tr("Alterações salvas.", "Changes saved.")) }
             }
         }
+        catalogRelease?.let { release -> CatalogReleaseTracks(session,release,model) { catalogRelease=null } }
         confirm?.let { release ->
             AlertDialog(onDismissRequest = { confirm = null }, title = { Text(tr("Solicitar álbum?", "Request album?")) },
                 text = { Text(tr("Enviar o pedido de “${release.title}”, de ${release.artist}, ao servidor ${session.url.host}?", "Request “${release.title}” by ${release.artist} from ${session.url.host}?")) },

@@ -209,6 +209,7 @@ internal fun AppSettings(session: Session, disconnected: Boolean, receive: Boole
                             Category.BACKUP -> BackupControls()
                             Category.SERVER -> {
                                 ServerAddresses(disconnected,reconnect)
+                                streamSwitch("autoOffline",true,tr("Ativar modo offline automaticamente", "Automatically switch to offline"))
                                 session.routeIp?.let { Text("DNS · $it") }
                                 HorizontalDivider()
                                 ListItem(headlineContent = { Text(tr("Controle remoto","Remote control")) },

@@ -21,7 +21,7 @@ import org.json.JSONObject
 // contain credentials and device-specific URI grants and must never be exported.
 private val storesToCopy = mapOf(
     "appearance" to setOf("dark","english","style","minimal","visualizer","alphabetical","grid","shelves","sort","oled","syncColor","accent","base"),
-    "streaming" to setOf("miniPrevious","miniNext","ahead","aheadMobile","localFirst","wifi","mobile","offline"),
+    "streaming" to setOf("autoOffline","miniPrevious","miniNext","ahead","aheadMobile","localFirst","wifi","mobile","offline"),
     "playback" to setOf("allowJumpy","nocapella","nostrumental","autoplay"),
     "storage" to setOf("parallel","waiting","compact","kbps","syncMobile","syncReserve","syncHours"),
     "updates" to setOf("automatic","autoInstall"),

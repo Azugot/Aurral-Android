@@ -68,6 +68,7 @@ internal fun JamPicker(close:()->Unit) {
     val app=LocalContext.current.applicationContext as Aurral
     val host=app.lounge
     val guest=host.guest
+    var people by remember { mutableStateOf(emptyList<org.json.JSONObject>()) }
     var rooms by remember { mutableStateOf<List<org.json.JSONObject>?>(null) }
     var error by remember { mutableStateOf("") }
     var reload by remember { mutableIntStateOf(0) }
@@ -75,11 +76,21 @@ internal fun JamPicker(close:()->Unit) {
     LaunchedEffect(reload) {
         val owner=app.session ?: return@LaunchedEffect
         error=""
-        try { rooms=host.call(owner,"GET").objects("lounges").filter { it.text("hostName")!=owner.username } }
+        try {
+            val result=host.call(owner,"GET")
+            val current=result.optJSONObject("current")
+            rooms=result.objects("lounges").filter {
+                it.text("hostName")!=owner.username && it.text("id")!=current?.text("id")
+            }
+            people=runCatching {
+                app.api.request(owner.url.resolve("api/people")!!,owner.token,routeIp=owner.routeIp)
+                    .objects("people").filter { it.text("username").let { name -> name.isNotBlank() && name!=owner.username } }
+            }.getOrDefault(emptyList())
+        }
         catch(e:Exception) { error=message(e) }
     }
     Actions(close) {
-        Text(tr("Jams no servidor","Server Jams"),Modifier.padding(18.dp),style=MaterialTheme.typography.titleLarge)
+        Text(tr("Amigos no servidor","Friends on this server"),Modifier.padding(18.dp),style=MaterialTheme.typography.titleLarge)
         if(guest.active || host.room!=null) {
             LoungePanel()
         } else {
@@ -89,8 +100,17 @@ internal fun JamPicker(close:()->Unit) {
             if(rooms?.isEmpty()==true) Text(tr("Nenhuma sala aberta","No open rooms"),Modifier.padding(18.dp))
             if(!guest.joining && !host.busy) {
                 rooms?.forEach { room ->
-                    Action(R.drawable.ic_radio,room.text("hostName")+" · "+room.optInt("listenerCount")+" · "+
-                        room.optJSONObject("currentTrack")?.text("title").orEmpty()) { host.join(room.text("id")) }
+                    val name=room.text("hostName")
+                    val count=room.optInt("listenerCount")
+                    val song=room.optJSONObject("currentTrack")?.text("title").orEmpty()
+                    ListItem(headlineContent={ Text(tr("Jam de $name","$name’s Jam")) },
+                        supportingContent={ Text(listOf(song,tr("$count na sala","$count in room")).filter { it.isNotBlank() }.joinToString(" · ")) },
+                        trailingContent={ OutlinedButton({ host.join(room.text("id")) }) { Text(tr("Entrar","Join")) } })
+                }
+                people.forEach { person ->
+                    val song=person.optJSONObject("nowPlaying") ?: person.optJSONObject("lastPlayed")
+                    ListItem(headlineContent={ Text(person.text("username")+" · Local") },
+                        supportingContent={ Text(listOfNotNull(song?.text("title"),song?.text("artist")).joinToString(" · ")) })
                 }
                 TextButton({ reload++ }) { Text(tr("Atualizar","Refresh")) }
             }

@@ -81,7 +81,7 @@ internal fun LazyListScope.discoveryRows(screen: Screen, model: LibraryModel, mo
 }
 
 internal fun LazyListScope.catalogRows(
-    screen: Screen, model: LibraryModel, pending: Set<String>, requested: Set<String>, confirm: (Release) -> Unit
+    screen: Screen, model: LibraryModel, pending: Set<String>, requested: Set<String>, inspect: (Release) -> Unit, confirm: (Release) -> Unit
 ) {
     albumRail(tr("Álbuns da biblioteca", "Library albums"), screen.local.albums, model)
     albumRail(tr("Artistas da biblioteca", "Library artists"), screen.local.artists, model)
@@ -92,7 +92,8 @@ internal fun LazyListScope.catalogRows(
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Cover(album.image, Modifier.size(56.dp))
-            Column(Modifier.weight(1f)) { ItemTitle(album.title, album.artist) }
+            Column(Modifier.weight(1f).clickable { inspect(album) }) { ItemTitle(album.title, album.artist)
+                Text(tr("Ver músicas", "View tracks"),style=MaterialTheme.typography.bodySmall) }
             when {
                 sent -> SmallText(tr("Solicitado", "Requested"))
                 album.owned -> TextButton({ model.findAlbum(album.title) }) {

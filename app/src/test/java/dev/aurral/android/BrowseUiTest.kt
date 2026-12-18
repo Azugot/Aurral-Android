@@ -23,6 +23,8 @@ class BrowseUiTest {
     private val streamingRates = java.util.concurrent.ConcurrentLinkedQueue<String>()
     private val artistLookups = AtomicInteger()
     private val requests = AtomicInteger()
+    private lateinit var model: LibraryModel
+    @Volatile private var unavailable = false
     private val server = MockWebServer()
     private var ws: MockResponse? = null
     private lateinit var player: ExoPlayer
@@ -31,11 +33,19 @@ class BrowseUiTest {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val url = request.requestUrl!!
+                if (unavailable) return MockResponse().setResponseCode(503)
                 if (url.encodedPath == "/api/library/stream/2/8") streamingRates.add(url.queryParameter("maxBitRate") ?: "raw")
                 if (url.encodedPath == "/ws") return ws ?: MockResponse().setResponseCode(404)
                 if (url.encodedPath == "/api/playlists/jobs/f") previewRequests.incrementAndGet()
                 if (url.encodedPath == "/api/search/unified" && url.queryParameter("q") == "Grupo Verde") artistLookups.incrementAndGet()
                 val body = when (url.encodedPath) {
+                    "/api/people" -> """{"people":[{"username":"Lia","nowPlaying":{"title":"Sol","artist":"Lua"}}]}"""
+                    "/api/library/tracks" -> """[{"trackName":"Flor"},{"trackName":"Folha"}]"""
+                    "/api/library/downloads/track" -> {
+                        assertEquals("Folha",org.json.JSONObject(request.body.readUtf8()).getString("trackName"))
+                        requests.incrementAndGet()
+                        """{"success":true}"""
+                    }
                     "/api/lounge" -> """{"lounges":[{"id":"room1","hostName":"Bob","listenerCount":1}]}"""
                     "/api/lounge/room1/join" -> """{"lounge":{"id":"room1","hostName":"Bob","queue":[],"playback":{"isPlaying":false,"positionMs":3000,"currentTrack":{"entryId":"entry1","title":"Jam track","artist":"Band","durationMs":120000}}}}"""
                     "/api/lounge/time" -> """{"serverTimeMs":100000}"""
@@ -98,7 +108,7 @@ class BrowseUiTest {
         val app = RuntimeEnvironment.getApplication() as Aurral
         app.session = Session(server.url("/"), "ana", "token")
         player = ExoPlayer.Builder(app).build()
-        val model = LibraryModel(app)
+        model = LibraryModel(app)
         ui.setContent {
             val screen = model.screen.collectAsState().value
             MaterialTheme { if (screen.session != null) Library(screen, model, player) }
@@ -164,6 +174,37 @@ class BrowseUiTest {
         ui.onNodeWithText("Maré").assertIsDisplayed()
     }
 
+    @Test fun sameNetworkServerRecovery() {
+        val app=RuntimeEnvironment.getApplication() as Aurral
+        val owner=app.session!!
+        unavailable=true
+        kotlinx.coroutines.runBlocking { runCatching { app.api.verify(owner) } }
+        fun advance(ms:Long) {
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
+                .idleFor(java.time.Duration.ofMillis(ms))
+        }
+        ui.waitUntil(10000) { advance(100); model.disconnected.value }
+        unavailable=false
+        advance(15500)
+        ui.waitUntil(10000) { advance(100); !model.disconnected.value }
+        assertEquals(false,app.api.assets?.offline)
+        ui.runOnIdle { model.offlineMode(true) }
+        advance(16000)
+        assertEquals(true,model.disconnected.value)
+    }
+
+    @Test fun requestOneCatalogSong() {
+        ui.onNodeWithText("Descobrir").performClick()
+        waitText("Grupo Verde")
+        ui.onNodeWithText("Grupo Verde").performClick()
+        waitText("Jardim")
+        ui.onNodeWithText("Ver músicas").performClick()
+        waitText("Folha")
+        ui.onAllNodesWithContentDescription("Solicitar música")[1].performClick()
+        ui.waitUntil(10000) { ui.onAllNodesWithContentDescription("Solicitada").fetchSemanticsNodes().isNotEmpty() }
+        assertEquals(1,requests.get())
+    }
+
     @Test fun discoverSearchAndConfirmAlbum() {
         ui.onNodeWithText("Descobrir").performClick()
         waitText("Grupo Verde")
@@ -197,7 +238,8 @@ class BrowseUiTest {
         waitText("Início")
         ui.onNodeWithText("Início").performClick()
         waitText("Tocando agora")
-        ui.onNodeWithContentDescription("Fila de reprodução").performClick()
+        ui.onNodeWithContentDescription("Opções da música atual").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Fila").performClick()
         waitText("Fim")
         ui.onNodeWithText("Iniciar Jam").assertDoesNotExist()
         ui.onNodeWithText("Entrar em uma Jam").assertDoesNotExist()
@@ -294,7 +336,7 @@ class BrowseUiTest {
         waitText("Um novo dia")
         ui.onNodeWithContentDescription("Mostrar capa").performTouchInput { swipeRight() }
         ui.runOnIdle { assertEquals(1,player.currentMediaItemIndex) }
-        ui.onNodeWithContentDescription("Voltar à capa").performClick()
+        ui.onNodeWithContentDescription("Área da letra").performClick()
         ui.onNodeWithContentDescription("Mostrar letra").performTouchInput { swipeRight() }
         ui.runOnIdle { assertEquals(0,player.currentMediaItemIndex) }
     }
@@ -576,7 +618,8 @@ class BrowseUiTest {
         ui.onNodeWithText("Iniciar Jam").assertIsDisplayed()
         ui.onNodeWithText("Entrar em uma Jam").performClick()
         ui.waitUntil(10000) { ui.onAllNodesWithText("Bob",substring=true).fetchSemanticsNodes().isNotEmpty() }
-        ui.onNodeWithText("Bob",substring=true).performClick()
+        waitText("Lia · Local")
+        ui.onNode(hasText("Entrar") and hasAnyAncestor(isDialog())).performClick()
         ui.waitUntil(10000) { ui.waitForIdle(); player.currentMediaItem?.mediaId?.endsWith("/api/lounge/room1/stream/entry1")==true }
         ui.runOnIdle {
             assertEquals(3000L,player.currentPosition)
@@ -661,7 +704,8 @@ class BrowseUiTest {
         ui.onNodeWithText("PC").performClick()
         waitText("Controlando PC")
         ui.runOnIdle { assertEquals(false,player.playWhenReady) }
-        ui.onNodeWithContentDescription("Fila de reprodução").performClick()
+        ui.onNodeWithContentDescription("Opções da música atual").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Fila").performClick()
         waitText("Sem próximas faixas disponíveis.")
         ui.onNodeWithContentDescription("Voltar").performClick()
         ui.onNodeWithContentDescription("Voltar").performClick()

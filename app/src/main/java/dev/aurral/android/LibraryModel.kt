@@ -172,12 +172,13 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
             probe = viewModelScope.launch {
                 delay(350)
                 val session = app.session
-                if (session != null && !app.api.blocked && (session.url.host !in setOf("localhost","127.0.0.1") || app.api.routes?.configured == true || app.listening.pending(session))) {
-                    val lost = try { !reachable(session) } catch (_: HttpError) { true }
-                    if (app.session === session) {
+                if (session != null && !app.api.blocked) {
+                    val lost = try { !reachable(session) } catch (_: HttpError) { return@launch }
+                    if (app.session === session && !app.api.blocked) {
                         val recovered = !lost && disconnected.value && !app.api.blocked
-                        val entering = lost && !disconnected.value
-                        setOffline(lost)
+                        val automatic = app.streaming.getBoolean("autoOffline",true)
+                        val entering = lost && automatic && !disconnected.value
+                        setOffline(lost && automatic)
                         if (entering) enterOffline()
                         if (recovered) {
                             tabs.remove(Tab.LIBRARY)
@@ -213,7 +214,7 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val ok = try { reachable(session) } catch (_: HttpError) { false }
             if (app.session === session) {
-                setOffline(!ok)
+                setOffline(!ok && app.streaming.getBoolean("autoOffline",true))
                 if (ok) show(fresh(Tab.LIBRARY)) else notices.send(tr("Servidor ainda indisponível.", "Server still unavailable."))
             }
         }
@@ -257,16 +258,17 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
         }
         net?.registerDefaultNetworkCallback(callback)
         viewModelScope.launch {
-            app.playbackSource.networkChecks.collect { checkNetwork() }
+            app.playbackSource.networkChecks.collect { if (probe?.isActive != true) checkNetwork() }
+        }
+        viewModelScope.launch {
+            app.api.unavailable.collect { if (!disconnected.value && probe?.isActive != true) checkNetwork() }
         }
         viewModelScope.launch {
             var ticks = 0
             while (true) {
                 delay(15000L)
                 if (!disconnected.value && ++ticks % 3 != 0) continue
-                val owner = app.session ?: continue
-                if (!app.api.blocked && (disconnected.value || app.api.routes?.configured == true ||
-                    app.playbackSource.streaming || app.listening.pending(owner))) checkNetwork()
+                if (app.session != null && !app.api.blocked && probe?.isActive != true) checkNetwork()
             }
         }
         perform(Screen()) {
@@ -292,7 +294,7 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
                         notices.trySend(tr("Não foi possível atualizar todos os arquivos.", "Some files could not be updated."))
                     } finally { progress.value = "" }
                 }
-                setOffline(!reachable(session))
+                setOffline(!reachable(session) && app.streaming.getBoolean("autoOffline",true))
                 if (disconnected.value) {
                     state.value = Screen(session = session, kind = "offline")
                     load()
@@ -313,7 +315,7 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                if (error is IOException && error !is HttpError && app.session != null) checkNetwork()
+                if (probe?.isActive != true && app.session != null && error is IOException && (error !is HttpError || error.status >= 500)) checkNetwork()
                 if (error is HttpError && error.status == 401 && app.session != null) {
                     clearNavigation()
                     synchronized(app) { app.session = null }

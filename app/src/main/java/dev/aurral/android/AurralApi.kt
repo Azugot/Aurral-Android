@@ -51,6 +51,7 @@ class Incompatible : IOException()
 class AurralApi(client: OkHttpClient = OkHttpClient()) {
     @Volatile internal var assets: Assets? = null
     @Volatile internal var routes: ServerRoutes? = null
+    internal val unavailable = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     private object Direct
     @Volatile internal var blocked = false
     internal val http = client.newBuilder()
@@ -62,8 +63,16 @@ class AurralApi(client: OkHttpClient = OkHttpClient()) {
             if (blocked) throw IOException("Offline")
             val request = chain.request()
             val target = if (request.tag(Direct::class.java) == null) routes?.route(request.url) else null
-            if (target == null || target == request.url) chain.proceed(request)
-            else chain.proceed(request.newBuilder().url(target).build())
+            val routed = if (target == null || target == request.url) request else request.newBuilder().url(target).build()
+            val monitor = request.tag(Direct::class.java) == null && routes?.owner?.url?.host == request.url.host
+            try {
+                chain.proceed(routed).also {
+                    if (monitor && it.code >= 500) unavailable.tryEmit(Unit)
+                }
+            } catch (e: IOException) {
+                if (monitor && !chain.call().isCanceled()) unavailable.tryEmit(Unit)
+                throw e
+            }
         }
         .followRedirects(false)
         .followSslRedirects(false)
