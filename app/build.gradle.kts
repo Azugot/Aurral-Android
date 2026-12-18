@@ -14,6 +14,7 @@ android {
     compileSdk = 35
     defaultConfig {
         applicationId = "dev.aurral.android"
+        manifestPlaceholders["appLabel"] = "Aurral"
         minSdk = 26
         targetSdk = 35
         versionCode = 32
@@ -28,6 +29,11 @@ android {
         }
     }
     buildTypes {
+        if (providers.gradleProperty("jamTest").isPresent) getByName("debug") {
+            manifestPlaceholders["appLabel"] = "Aurral Jam"
+            applicationIdSuffix = ".jamtest"
+            versionNameSuffix = "-jam1"
+        }
         getByName("release") { signingConfig = signingConfigs.getByName("release") }
     }
     buildFeatures { compose = true }
@@ -62,7 +68,7 @@ dependencies {
     testImplementation("org.robolectric:robolectric:4.14.1")
     testImplementation("junit:junit:4.13.2")
     testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
-    testImplementation("com.squareup.okhttp3:okhttp-tls:4.12.0")
+    implementation("com.squareup.okhttp3:okhttp-tls:4.12.0")
     testImplementation("org.json:json:20240303")
 }
 

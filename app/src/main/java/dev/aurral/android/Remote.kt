@@ -67,7 +67,7 @@ internal fun remoteCommand(target: String, id: String, action: String, value: Do
 }
 
 @Composable
-internal fun RemotePanel(session: Session, player: Player?, route: RemoteRoute, visible: Boolean, receive: Boolean, dismiss: () -> Unit) {
+internal fun RemotePanel(session: Session, player: Player?, route: RemoteRoute, visible: Boolean, receive: Boolean, openLocal: () -> Unit, dismiss: () -> Unit) {
     val app = LocalContext.current.applicationContext as Aurral
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val writer = remember { UUID.randomUUID().toString() }
@@ -411,6 +411,9 @@ internal fun RemotePanel(session: Session, player: Player?, route: RemoteRoute, 
                     if (target.isEmpty() && player != null) {
                         HorizontalDivider(Modifier.padding(vertical = 8.dp))
                         LoungePanel()
+                        OutlinedButton(openLocal, Modifier.fillMaxWidth(), enabled = !jamActive) {
+                            Text(tr("Jam local · Wi-Fi", "Local Jam · Wi-Fi"))
+                        }
                     } else if (target.isNotEmpty()) {
                         Text(tr("Volte a este dispositivo para iniciar ou entrar em uma Jam.",
                             "Switch back to this device to start or join a Jam."),Modifier.padding(12.dp))
