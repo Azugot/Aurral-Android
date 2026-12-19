@@ -102,16 +102,40 @@ internal class RemoteRoute {
     var selected by androidx.compose.runtime.mutableStateOf(false)
     var openPicker: (() -> Unit)? = null
     var submit: ((JSONObject) -> Unit)? = null
+    var tooLarge: (() -> Unit)? = null
     fun queue(session: Session, songs: List<Track>, index: Int, action: String, shuffle: Boolean = false) {
-        val rows = JSONArray()
-        songs.take(1001).forEachIndexed { i, track ->
-            val row = track.remoteRow(session)
-            if (action == "play_queue" && track.key == songs[index].key && i != index)
-                row.put("id",row.text("entryId"))
-            rows.put(row)
+        if(index !in songs.indices) return
+        val play = action=="play_queue"
+        val start = if (play) index else 0
+        val rows = java.util.ArrayDeque<JSONObject>()
+        var budget = 128000
+        var selectedId: String? = null
+        fun append(i:Int):Boolean {
+            val song=songs[i]
+            val source=if(song.albumId>0 && song.id>0) song.copy(job=null) else song
+            val row=source.remoteRow(session)
+            if (i == start) selectedId = row.text("id")
+            if (play && i != index && row.text("id") == selectedId) row.put("id",row.text("entryId"))
+            val bytes=row.toString().toByteArray().size+1
+            if (rows.size >= 1000 || bytes > budget) return false
+            budget-=bytes
+            if(i<start) rows.addFirst(row) else rows.addLast(row)
+            return true
         }
-        val cmd = JSONObject().put("type",action).put("tracks",rows)
-        if (action == "play_queue") cmd.put("startTrackId",songs[index].key.take(128)).put("shuffle",shuffle)
+        // Keep the selected track and its successors inside the Connect frame.
+        for (i in start until songs.size) {
+            if (!append(i)) {
+                if (!play || rows.isEmpty()) {
+                    tooLarge?.invoke()
+                    return
+                }
+                break
+            }
+        }
+        val selected=rows.peekFirst()?.text("id") ?: return
+        for(i in start-1 downTo 0) if(!append(i)) break
+        val cmd=JSONObject().put("type",action).put("tracks",JSONArray(rows.toList()))
+        if(play) cmd.put("startTrackId",selected).put("shuffle",shuffle)
         submit?.invoke(cmd)
     }
 }

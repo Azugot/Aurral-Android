@@ -60,6 +60,38 @@ internal class LanSession(private val app:Aurral, private val account:Session) {
     private val name = account.username.take(40).ifBlank { android.os.Build.MODEL }
     private val hostId get() = remote?.id ?: wire.id
 
+    var roomName by mutableStateOf(tr("Jam de ","Jam · ")+name)
+    var volume by mutableFloatStateOf(1f)
+        private set
+    var buffering by mutableStateOf(false)
+    var lyrics by mutableStateOf(emptyList<Verse>())
+    private val texts=mutableMapOf<String,JSONArray>()
+    private var previous:LanSong?=null
+    val mine get()=wire.id
+    fun setLevel(value:Float) { volume=value; audio.volume=value }
+    fun back() {
+        val last=previous
+        if(position>3000 || last==null || queue.size>=32) seek(0)
+        else { previous=null; queue=listOf(last)+queue; switchTrack() }
+    }
+    fun edit(from:Int,to:Int?) {
+        if(!hosting || from !in 1 until queue.size) return
+        queue=queue.toMutableList().apply {
+            val item=removeAt(from)
+            if(to!=null) add(to.coerceIn(1,size),item)
+        }
+    }
+    suspend fun preview(room:LanRoom):JSONObject = probe.await().call(room.endpoint,command("preview"))
+    private val probe=scope.async(Dispatchers.IO,start=CoroutineStart.LAZY) {
+        LanWire { _,_,_-> JSONObject() to null }.also { if(!scope.isActive) it.close() }
+    }
+    suspend fun thumbnail(song:LanSong):ByteArray? {
+        if(!song.art) return null
+        if(song.owner==mine) return withContext(Dispatchers.IO) { smallCover(File(folder,song.key+".jpg")) }
+        val peer=members[song.owner] ?: return null
+        return wire.call(peer.address,command("thumb").put("key",song.key)).thumbnailBytes()
+    }
+    private var previewArt:String=""
     fun start(room:LanRoom?, original:Player?) {
         if (connecting || active) return
         connecting=true
@@ -73,13 +105,13 @@ internal class LanSession(private val app:Aurral, private val account:Session) {
                 }
                 if (hosting) {
                     members = mapOf(wire.id to Member(name,LanEndpoint("",wire.port,wire.id),elapsedRealtime()))
-                    discovery.advertise(name,wire.port,wire.id)
                 } else {
                     val response=wire.call(requireNotNull(remote),command("join").put("name",name).put("port",wire.port))
                     check(response.optBoolean("ok"))
                 }
                 original?.pause()
                 active=true
+                if (hosting) discovery.advertise(roomName,wire.port,wire.id)
                 connecting=false
                 lastContact=elapsedRealtime()
                 while (isActive && app.session === account) {
@@ -97,6 +129,9 @@ internal class LanSession(private val app:Aurral, private val account:Session) {
         val denied=JSONObject().put("ok",false) to null
         if (!active || id in banned || ip in banned || account !== app.session) return denied
         val op=q.getString("op")
+        if(hosting && op=="preview") return JSONObject().put("name",roomName)
+            .put("count",members.size).put("everyone",everyone).put("thumb",previewArt)
+            .put("title",queue.firstOrNull()?.title.orEmpty()) to null
         if (hosting && op=="join") {
             val port=q.getInt("port")
             if (port !in 1..65535 || members.size>=16) return denied
@@ -104,6 +139,12 @@ internal class LanSession(private val app:Aurral, private val account:Session) {
         }
         val member=members[id] ?: return denied
         val ok=JSONObject().put("ok",true)
+        if(op=="words" || op=="thumb") {
+            val key=q.getString("key")
+            if(queue.none { it.key==key && it.owner==mine } || (!hosting && elapsedRealtime()-lastContact>3000)) return denied
+            if(op=="words") return ok.put("lines",texts[key]) to null
+            return ok.put("thumb",thumbs[key]) to null
+        }
         if (op=="file") {
             if (!hosting && elapsedRealtime()-lastContact>3000) return denied
             val key=q.getString("key")
@@ -121,7 +162,7 @@ internal class LanSession(private val app:Aurral, private val account:Session) {
                 val peers=JSONArray()
                 members.forEach { (key,m) -> peers.put(JSONObject().put("id",key).put("name",m.name)
                     .put("ip",m.address.ip).put("port",m.address.port)) }
-                ok.put("peers",peers).put("songs",JSONArray(queue.map { it.json() }))
+                ok.put("room",roomName).put("previous",previous?.key.orEmpty()).put("peers",peers).put("songs",JSONArray(queue.map { it.json() }))
                     .put("position",audio.currentPosition).put("playing",audio.isPlaying)
                     .put("everyone",everyone).put("add",additions).put("duration",audio.duration)
             }
@@ -149,11 +190,13 @@ internal class LanSession(private val app:Aurral, private val account:Session) {
             banned.add(id)
             members[id]?.let { banned.add(it.address.ip) }
         }
+        if(previous?.owner==id) previous=null
         members=members-id
         queue=queue.filterNot { it.owner==id }
     }
 
     fun skip() {
+        previous=queue.firstOrNull() ?: return
         queue=queue.drop(1)
         switchTrack()
     }
@@ -182,6 +225,8 @@ internal class LanSession(private val app:Aurral, private val account:Session) {
                 ended=true
                 return
             }
+            roomName=data.optString("room",roomName).take(60)
+            previousKey=data.optString("previous","")
             val peers=data.getJSONArray("peers")
             val songs=data.getJSONArray("songs")
             require(peers.length()<=16 && songs.length()<=32)
@@ -228,10 +273,12 @@ internal class LanSession(private val app:Aurral, private val account:Session) {
         val audible=hosting || everyone
         val next=song?.let { it.key+audible }.orEmpty()
         if (!sharing) {
-            val pending = queue.map { it.key }.toSet()
+            val pending = queue.map { it.key }.toSet() + (previous?.key ?: previousKey)
             published.addAll(shared.keys.intersect(pending))
             for(key in shared.keys.toList()) if(key !in pending && (hosting || key in published)) {
                 published.remove(key)
+                texts.remove(key)
+                thumbs.remove(key)
                 shared.remove(key)?.delete()
                 File(folder,"$key.jpg").delete()
             }
@@ -242,22 +289,48 @@ internal class LanSession(private val app:Aurral, private val account:Session) {
         audio.stop()
         audio.clearMediaItems()
         cover=null
+        lyrics=emptyList()
+        previewArt=""
+        buffering=song!=null && audible
         received.forEach { it.delete() }
         received.clear()
         if (song==null) return
         loading=scope.launch {
-            val local=shared[song.key]
+            launch {
+                repeat(3) {
+                    val data=runCatching {
+                        if(song.owner==mine) texts[song.key] else wire.call(members.getValue(song.owner).address,
+                            command("words").put("key",song.key)).optJSONArray("lines")
+                    }.getOrNull()
+                    if(data!=null) {
+                        lyrics=List(minOf(data.length(),2000)) { i ->
+                            val line=data.optJSONObject(i)
+                            Verse(line?.optLong("time",-1)?.takeIf { it>=0 },line?.optString("value").orEmpty().take(500))
+                        }
+                        return@launch
+                    }
+                    delay(900)
+                }
+            }
+            val local=shared[song.key]?.takeIf { song.owner==mine }
             suspend fun fetch(art:Boolean):File {
                 if(local!=null) return if(art) File(folder,song.key+".jpg") else local
                 val file=File.createTempFile("peer",if(art) ".jpg" else ".audio",folder)
-                wire.call(members.getValue(song.owner).address,command("file").put("key",song.key).put("art",art),file)
-                ensureActive()
+                try {
+                    wire.call(members.getValue(song.owner).address,command("file").put("key",song.key).put("art",art),file)
+                    ensureActive()
+                } catch (e:Exception) {
+                    file.delete()
+                    throw e
+                }
                 received.add(file)
                 return file
             }
             if(song.art) launch art@{
                 repeat(3) {
-                    runCatching { fetch(true) }.onSuccess { cover=it; return@art }
+                    runCatching { fetch(true) }.onSuccess { cover=it
+                        if(hosting) previewArt=withContext(Dispatchers.IO) { encodedThumb(it) }
+                        return@art }
                     delay(700)
                 }
             }
@@ -269,61 +342,81 @@ internal class LanSession(private val app:Aurral, private val account:Session) {
                     ensureActive()
                     audio.setMediaItem(MediaItem.fromUri(Uri.fromFile(file)))
                     audio.prepare()
+                    buffering=false
                     if(hosting) audio.play() else align()
                     return@launch
                 } catch(e:CancellationException) { throw e }
                 catch (_:Exception) { delay(1000) }
             }
+            buffering=false
             problem=tr("Não foi possível receber a faixa.","Could not receive track.")
             current=""
             if(hosting) queue=queue.drop(1)
         }
     }
 
-    fun share(uri:Uri) {
+    private val thumbs=mutableMapOf<String,String>()
+    private var previousKey=""
+    fun share(uri:Uri) = submit(listOf(null to uri))
+    fun shareTracks(tracks:List<Track>) = submit(tracks.map { it to null })
+    private fun submit(items:List<Pair<Track?,Uri?>>) {
         if(sharing || !active) return
         sharing=true
         problem=""
         scope.launch {
-            val key=UUID.randomUUID().toString()
-            val file=File(folder,key)
-            val image=File(folder,"$key.jpg")
             try {
-                val title=withContext(Dispatchers.IO) {
-                    requireNotNull(app.contentResolver.openInputStream(uri)).use { input ->
-                        file.outputStream().use { output ->
-                            val bytes=ByteArray(65536)
-                            var size=0L
-                            while(true) {
-                                ensureActive()
-                                val n=input.read(bytes)
-                                if(n<0) break
-                                size+=n
-                                require(size<=200L*1024*1024)
-                                output.write(bytes,0,n)
-                            }
-                        }
-                    }
-                    val reader=MediaMetadataRetriever()
+                val offline=Offline(app.noBackupFilesDir,account,app)
+                for((track,external) in items) {
+                    ensureActive()
+                    if(!active || (!hosting && !additions)) break
+                    val key=UUID.randomUUID().toString()
+                    val file=File(folder,key)
+                    val image=File(folder,"$key.jpg")
                     try {
-                        reader.setDataSource(file.path)
-                        require(reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO)=="yes")
-                        reader.embeddedPicture?.takeIf { it.size<=4194304 }?.let { image.writeBytes(it) }
-                        listOfNotNull(reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE),
-                            reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST))
-                            .joinToString(" · ").ifBlank { uri.lastPathSegment?.substringAfterLast('/') ?: "Audio" }.take(150)
-                    } finally { reader.release() }
+                        val title=withContext(Dispatchers.IO) {
+                            val uri=external ?: requireNotNull(offline.resolve(requireNotNull(track).stream(account.url).toString())).mediaUri()
+                            requireNotNull(app.contentResolver.openInputStream(uri)).use { input ->
+                                file.outputStream().use { output ->
+                                    val bytes=ByteArray(65536)
+                                    var size=0L
+                                    while(true) {
+                                        ensureActive()
+                                        val n=input.read(bytes)
+                                        if(n<0) break
+                                        size+=n
+                                        require(size<=200L*1024*1024)
+                                        output.write(bytes,0,n)
+                                    }
+                                }
+                            }
+                            val reader=MediaMetadataRetriever()
+                            try {
+                                reader.setDataSource(file.path)
+                                require(reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO)=="yes")
+                                (reader.embeddedPicture ?: track?.let { app.api.assets?.offlineArt(it) })?.takeIf { it.size<=4194304 }?.let { image.writeBytes(it) }
+                                if(track!=null) listOf(track.title,track.artist).filter { it.isNotBlank() }.joinToString(" · ").take(150)
+                                else listOfNotNull(reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE),
+                                    reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST))
+                                    .joinToString(" · ").ifBlank { uri.lastPathSegment?.substringAfterLast('/') ?: "Audio" }.take(150)
+                            } finally { reader.release() }
+                        }
+                        if(image.exists()) thumbs[key]=withContext(Dispatchers.IO) { encodedThumb(image) }
+                        if(track!=null) withContext(Dispatchers.IO) { app.api.assets?.offlineLyrics(track) }
+                            ?.takeIf { it.toString().length<100000 }?.let { texts[key]=it }
+                        shared[key]=file
+                        val song=LanSong(key,title,wire.id,image.exists())
+                        if(hosting) check(enqueue(song))
+                        else check(wire.call(requireNotNull(remote),song.json().put("op","offer")).optBoolean("ok"))
+                    } catch (e:Exception) {
+                        shared.remove(key)
+                        texts.remove(key)
+                        thumbs.remove(key)
+                        file.delete()
+                        image.delete()
+                        if (e is CancellationException) throw e
+                        problem=tr("Não foi possível adicionar. Confira o arquivo e a fila.","Could not add. Check the file and queue.")
+                    }
                 }
-                shared[key]=file
-                val song=LanSong(key,title,wire.id,image.exists())
-                if(hosting) check(enqueue(song))
-                else check(wire.call(requireNotNull(remote),song.json().put("op","offer")).optBoolean("ok"))
-            } catch (e:CancellationException) { throw e }
-            catch (_:Exception) {
-                shared.remove(key)
-                file.delete()
-                image.delete()
-                problem=tr("Não foi possível adicionar. Confira o arquivo e a fila.","Could not add. Check the file and queue.")
             } finally { sharing=false }
         }
     }
@@ -341,6 +434,7 @@ internal class LanSession(private val app:Aurral, private val account:Session) {
         active=false
         ended=true
         connecting=false
+        if(probe.isCompleted && !probe.isCancelled) CoroutineScope(Dispatchers.IO).launch { probe.await().close() }
         scope.cancel()
         discovery.close()
         audio.release()
@@ -350,3 +444,22 @@ internal class LanSession(private val app:Aurral, private val account:Session) {
         }
     }
 }
+
+private fun smallCover(file:File):ByteArray? = runCatching {
+    val options=android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds=true }
+    android.graphics.BitmapFactory.decodeFile(file.path,options)
+    options.inJustDecodeBounds=false
+    options.inSampleSize=(maxOf(options.outWidth,options.outHeight)/112).coerceAtLeast(1)
+    val bitmap=android.graphics.BitmapFactory.decodeFile(file.path,options) ?: return null
+    val bytes=java.io.ByteArrayOutputStream()
+    bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG,75,bytes)
+    bitmap.recycle()
+    bytes.toByteArray()
+}.getOrNull()
+
+private fun encodedThumb(file:File) = smallCover(file)?.let {
+    android.util.Base64.encodeToString(it,android.util.Base64.NO_WRAP)
+}.orEmpty()
+
+internal fun JSONObject.thumbnailBytes() = optString("thumb").takeIf { it.length in 1..100000 }
+    ?.let { android.util.Base64.decode(it,android.util.Base64.DEFAULT) }

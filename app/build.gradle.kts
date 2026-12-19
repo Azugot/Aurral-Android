@@ -17,8 +17,8 @@ android {
         manifestPlaceholders["appLabel"] = "Aurral"
         minSdk = 26
         targetSdk = 35
-        versionCode = 32
-        versionName = "0.20.2-dev"
+        versionCode = 33
+        versionName = "0.21.0-dev"
     }
     signingConfigs {
         create("release") {
@@ -40,6 +40,8 @@ android {
     testOptions {
         unitTests.isIncludeAndroidResources = true
         unitTests.all {
+            // Robolectric installs Conscrypt, which reads the peer address during mutual TLS.
+            it.jvmArgs("--add-opens=java.base/java.net=ALL-UNNAMED")
             it.systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")
             it.maxHeapSize = "1200m"
         }

@@ -35,12 +35,12 @@ internal class LanWire(val handle: suspend (peerId: String, ip: String, request:
             override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) { require(chain.isNotEmpty()) }
         }), SecureRandom())
     }
-    private val server = (context.serverSocketFactory.createServerSocket(0) as SSLServerSocket).apply { enabledProtocols = arrayOf("TLSv1.2"); needClientAuth = true }
+    private val server = (context.serverSocketFactory.createServerSocket(0) as SSLServerSocket).apply { needClientAuth = true }
     val port: Int = server.localPort
     init {
         executor.execute {
             while (!server.isClosed) {
-                val socket = try { (server.accept() as SSLSocket).apply { enabledProtocols = arrayOf("TLSv1.2") } } catch (_: IOException) { break }
+                val socket = try { server.accept() as SSLSocket } catch (_: IOException) { break }
                 if (!allowed(socket.inetAddress) || !slots.tryAcquire()) { socket.close(); continue }
                 sockets.add(socket)
                 executor.execute {
@@ -70,7 +70,7 @@ internal class LanWire(val handle: suspend (peerId: String, ip: String, request:
         require(to.ip.matches(Regex("[0-9.]+")))
         val address = InetAddress.getByName(to.ip)
         require(allowed(address) && to.port in 1..65535 && to.id.matches(Regex("[0-9a-f]{64}")))
-        val socket = (context.socketFactory.createSocket() as SSLSocket).apply { enabledProtocols = arrayOf("TLSv1.2") }
+        val socket = context.socketFactory.createSocket() as SSLSocket
         sockets.add(socket)
         try {
             socket.use {

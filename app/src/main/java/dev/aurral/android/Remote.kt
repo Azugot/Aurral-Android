@@ -125,6 +125,7 @@ internal fun RemotePanel(session: Session, player: Player?, route: RemoteRoute, 
     }
     SideEffect {
         route.openPicker = { minimized = false; picker = true }
+        route.tooLarge = { error = tr("A fila é grande demais para transferir.", "Queue too large to transfer.") }
         route.submit = { payload ->
             if (pending.isEmpty()) send(payload) else error = tr("Aguarde o comando anterior.", "Wait for the previous command.")
         }
@@ -138,7 +139,7 @@ internal fun RemotePanel(session: Session, player: Player?, route: RemoteRoute, 
         route.selected = target.isNotEmpty()
         if (route.selected) player?.pause()
         player?.addListener(guard)
-        onDispose { player?.removeListener(guard); route.submit = null; route.openPicker = null; route.selected = false }
+        onDispose { player?.removeListener(guard); route.submit = null; route.tooLarge = null; route.openPicker = null; route.selected = false }
     }
     val receiver = remember(player) { if (player != null) RemoteReceiver(session,player,app.radio) else null }
     val allowed by rememberUpdatedState(receive)

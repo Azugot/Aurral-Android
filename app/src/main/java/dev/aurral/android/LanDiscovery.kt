@@ -30,19 +30,58 @@ internal class LanDiscovery(context: Context) : Closeable {
     private var registration: NsdManager.RegistrationListener? = null
     private val type = "_aurral._tcp."
 
+    private var restarting = false
+
+    @Synchronized fun refresh() {
+        if (closed || restarting) return
+        val current = discovery ?: return browse()
+        restarting = true
+        try {
+            nsd.stopServiceDiscovery(current)
+        } catch (_: Exception) {
+            restarting = false
+            fail("Could not refresh discovery")
+        }
+    }
+
+    @Synchronized private fun stopped(listener: NsdManager.DiscoveryListener) {
+        if (closed || listener !== discovery) return
+        discovery = null
+        if (!restarting) return
+        restarting = false
+        found.clear()
+        pending.clear()
+        resolved.clear()
+        mutableRooms.value=emptyList()
+        mutableError.value=""
+        browse()
+    }
+
     @Synchronized fun browse() {
         if (closed || discovery != null) return
         try {
-            lock.acquire()
+            if (!lock.isHeld) lock.acquire()
             val listener = object : NsdManager.DiscoveryListener {
                 override fun onDiscoveryStarted(serviceType: String) = Unit
-                override fun onDiscoveryStopped(serviceType: String) = Unit
-                override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) { fail("Discovery failed ($errorCode)") }
-                override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) { fail("Stopping discovery failed ($errorCode)") }
+                override fun onDiscoveryStopped(serviceType: String) = stopped(this)
+                override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) = synchronized(this@LanDiscovery) {
+                    if (this === discovery) {
+                        discovery = null
+                        restarting = false
+                        fail("Discovery failed ($errorCode)")
+                    }
+                }
+                override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) = synchronized(this@LanDiscovery) {
+                    if (this === discovery) {
+                        restarting = false
+                        fail("Stopping discovery failed ($errorCode)")
+                    }
+                }
                 override fun onServiceFound(serviceInfo: NsdServiceInfo) = synchronized(this@LanDiscovery) {
-                    if (!closed && found.add(serviceInfo.serviceName)) { pending.addLast(serviceInfo); resolveNext() }
+                    if (this === discovery && !closed && found.add(serviceInfo.serviceName)) { pending.addLast(serviceInfo); resolveNext() }
                 }
                 override fun onServiceLost(serviceInfo: NsdServiceInfo) = synchronized(this@LanDiscovery) {
+                    if (this !== discovery) return@synchronized
                     found.remove(serviceInfo.serviceName)
                     pending.removeAll { it.serviceName == serviceInfo.serviceName }
                     resolved.remove(serviceInfo.serviceName)
@@ -56,17 +95,18 @@ internal class LanDiscovery(context: Context) : Closeable {
 
     @Synchronized private fun resolveNext() {
         if (closed || resolving || pending.isEmpty()) return
+        val owner = discovery
         val service = pending.removeFirst()
         resolving = true
         try {
             nsd.resolveService(service, object : NsdManager.ResolveListener {
                 override fun onResolveFailed(serviceInfo: NsdServiceInfo, errorCode: Int) = synchronized(this@LanDiscovery) {
                     resolving = false
-                    if (!closed) { found.remove(service.serviceName); resolveNext() }
+                    if (!closed) { if (owner === discovery) found.remove(service.serviceName); resolveNext() }
                 }
                 override fun onServiceResolved(serviceInfo: NsdServiceInfo) = synchronized(this@LanDiscovery) {
                     resolving = false
-                    if (!closed && service.serviceName in found) {
+                    if (!closed && owner === discovery && service.serviceName in found) {
                         val ip = if (android.os.Build.VERSION.SDK_INT >= 34)
                             serviceInfo.hostAddresses.filterIsInstance<Inet4Address>().firstOrNull()
                         else serviceInfo.host as? Inet4Address

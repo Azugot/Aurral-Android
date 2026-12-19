@@ -20,7 +20,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.media3.common.Player
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
+import kotlinx.coroutines.flow.first
 
 internal fun List<Verse>.lineAt(ms: Long) = indexOfLast { it.time != null && it.time <= ms }
 
@@ -44,9 +44,18 @@ internal fun LiveLyrics(content: List<Verse>?, current: Int, focus: Boolean, see
     val lines = content.orEmpty()
     val scroll = rememberLazyListState()
     val dragging by scroll.interactionSource.collectIsDraggedAsState()
-    LaunchedEffect(current,dragging) {
-        if (!dragging && current >= 0) {
-            if (scroll.isScrollInProgress) delay(800)
+    var browsing by remember(content, focus) { mutableStateOf(false) }
+    // Keep the grace period independent of verse changes and wait out fling inertia.
+    LaunchedEffect(dragging, content, focus) {
+        if (dragging) browsing = true
+        else if (browsing) {
+            snapshotFlow { scroll.isScrollInProgress }.first { !it }
+            delay(2500)
+            browsing = false
+        }
+    }
+    LaunchedEffect(current, dragging, browsing, focus, content) {
+        if (!focus && !dragging && !browsing && current in lines.indices) {
             scroll.animateScrollToItem(current,-scroll.layoutInfo.viewportSize.height/3)
         }
     }
@@ -60,7 +69,7 @@ internal fun LiveLyrics(content: List<Verse>?, current: Int, focus: Boolean, see
                     (slideOutVertically(tween(240)) { -dir*it/3 } + fadeOut(tween(145)))
             },contentAlignment=Alignment.Center,label=tr("Verso", "Line")) { i ->
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(lines[i].value, style = MaterialTheme.typography.headlineLarge.copy(fontSize=38.sp,lineHeight=40.sp),
+                Text(lines.getOrNull(i)?.value.orEmpty(), style = MaterialTheme.typography.headlineLarge.copy(fontSize=38.sp,lineHeight=40.sp),
                     fontWeight = FontWeight.Bold,textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                 lines.getOrNull(i+1)?.let { next ->
                     Text(next.value, Modifier.clickable(enabled = seekable) { next.time?.let { seek(it) } }.padding(top = 18.dp),

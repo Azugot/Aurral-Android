@@ -561,6 +561,15 @@ class BrowseUiTest {
             receiver.respond(org.json.JSONObject("""{"command":{"type":"clear_upcoming"}}"""))
             assertEquals(1,player.mediaItemCount)
             assertEquals("A",player.currentMediaItem!!.song().title)
+            val downloads = List(1200) { Track(it + 1L, 2, "Song $it", "Lua", job = "job-$it") }
+            route.submit = {
+                org.junit.Assert.assertTrue(it.toString().toByteArray().size <= 131072)
+                org.junit.Assert.assertTrue(it.getJSONArray("tracks").length() <= 1000)
+                receiver.respond(org.json.JSONObject().put("command",it))
+            }
+            route.queue(session, downloads, 1100, "play_queue")
+            assertEquals(1101L, player.currentMediaItem!!.song().id)
+            org.junit.Assert.assertNull(player.currentMediaItem!!.song().job)
         }
     }
 
