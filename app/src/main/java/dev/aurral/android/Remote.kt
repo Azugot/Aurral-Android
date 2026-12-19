@@ -67,7 +67,7 @@ internal fun remoteCommand(target: String, id: String, action: String, value: Do
 }
 
 @Composable
-internal fun RemotePanel(session: Session, player: Player?, route: RemoteRoute, visible: Boolean, receive: Boolean, dismiss: () -> Unit) {
+internal fun RemotePanel(session: Session, player: Player?, route: RemoteRoute, visible: Boolean, receive: Boolean, openLocal: () -> Unit, dismiss: () -> Unit) {
     val app = LocalContext.current.applicationContext as Aurral
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val writer = remember { UUID.randomUUID().toString() }
@@ -125,6 +125,7 @@ internal fun RemotePanel(session: Session, player: Player?, route: RemoteRoute, 
     }
     SideEffect {
         route.openPicker = { minimized = false; picker = true }
+        route.tooLarge = { error = tr("A fila é grande demais para transferir.", "Queue too large to transfer.") }
         route.submit = { payload ->
             if (pending.isEmpty()) send(payload) else error = tr("Aguarde o comando anterior.", "Wait for the previous command.")
         }
@@ -138,7 +139,7 @@ internal fun RemotePanel(session: Session, player: Player?, route: RemoteRoute, 
         route.selected = target.isNotEmpty()
         if (route.selected) player?.pause()
         player?.addListener(guard)
-        onDispose { player?.removeListener(guard); route.submit = null; route.openPicker = null; route.selected = false }
+        onDispose { player?.removeListener(guard); route.submit = null; route.tooLarge = null; route.openPicker = null; route.selected = false }
     }
     val receiver = remember(player) { if (player != null) RemoteReceiver(session,player,app.radio) else null }
     val allowed by rememberUpdatedState(receive)
@@ -411,6 +412,9 @@ internal fun RemotePanel(session: Session, player: Player?, route: RemoteRoute, 
                     if (target.isEmpty() && player != null) {
                         HorizontalDivider(Modifier.padding(vertical = 8.dp))
                         LoungePanel()
+                        OutlinedButton(openLocal, Modifier.fillMaxWidth(), enabled = !jamActive) {
+                            Text(tr("Jam local · Wi-Fi", "Local Jam · Wi-Fi"))
+                        }
                     } else if (target.isNotEmpty()) {
                         Text(tr("Volte a este dispositivo para iniciar ou entrar em uma Jam.",
                             "Switch back to this device to start or join a Jam."),Modifier.padding(12.dp))

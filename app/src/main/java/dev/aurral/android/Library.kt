@@ -86,6 +86,7 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
     var removeCopy by remember { mutableStateOf<Track?>(null) }
     var receive by rememberSaveable(session.username,session.url.toString()) { mutableStateOf(false) }
     val route = remember(session) { RemoteRoute() }
+    var localJam by remember { mutableStateOf(false) }
     var remote by rememberSaveable { mutableStateOf(false) }
     var chosen by remember { mutableStateOf<Track?>(null) }
     var catalogRelease by remember { mutableStateOf<Release?>(null) }
@@ -114,10 +115,14 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
     fun leaveDownloads() { if (screen.group >= 0) model.chooseGroup(-1) else if (disconnected) model.toggleCached() else model.filter("tracks",false) }
     BackHandler(offline) { leaveDownloads() }
     val app = context.applicationContext as Aurral
+    fun showJamHint() {
+        scope.launch { notices.showSnackbar(tr("Use Adicionar músicas na Jam.", "Use Add songs in the Jam.")) }
+    }
     var randomPlay = false
     val playTracks: (List<Track>,Int) -> Unit = { tracks,index ->
         focus.clearFocus()
-        if (app.lounge.guest.active) app.lounge.guest.submit(listOf(tracks[index]))
+        if (localJam) showJamHint()
+        else if (app.lounge.guest.active) app.lounge.guest.submit(listOf(tracks[index]))
         else if (route.selected) route.queue(session,tracks,index,"play_queue",randomPlay)
         else player?.run {
             shuffleModeEnabled = randomPlay
@@ -139,7 +144,8 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
     }
     val play: (Int) -> Unit = { playTracks(screen.tracks,it) }
     val queueTracks: (List<Track>,Boolean) -> Unit = { tracks,next ->
-        if (app.lounge.guest.active) app.lounge.guest.submit(tracks)
+        if (localJam) showJamHint()
+        else if (app.lounge.guest.active) app.lounge.guest.submit(tracks)
         else if (route.selected) route.queue(session,tracks,0,if (next) "queue_next" else "add_to_queue")
         else player?.run {
             val position = if (next) (currentMediaItemIndex + 1).coerceIn(0, mediaItemCount)
@@ -520,11 +526,12 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
                 }
                 SnackbarHost(notices, Modifier.align(Alignment.BottomCenter))
             }
-            if (!route.selected && player != null) NowPlaying(player) {
-                if (disconnected) scope.launch { notices.showSnackbar(tr("Reconecte para controlar outro dispositivo.", "Reconnect to control another device.")) }
+            if (!localJam && !route.selected && player != null) NowPlaying(player) {
+                if (disconnected) localJam = true
                 else remote = true
             }
-            if ((remote || receive) && !disconnected) RemotePanel(session,player,route,remote,receive) { remote = false }
+            if (!localJam && (remote || receive) && !disconnected) RemotePanel(session,player,route,remote,receive, { remote=false; localJam=true }) { remote = false }
+            if (localJam) LocalJamPanel(app, session, player) { localJam=false }
             AppNavigation(screen.tab, profile, { focus.clearFocus(); model.select(it) }, { more = true })
         }
         flowId?.let { FlowManager(session, model, it) { flowId=null } }
@@ -537,8 +544,8 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
             if(!disconnected) Action(R.drawable.ic_discover,"Flows",true) { more=false; flowId="" }
             Action(R.drawable.ic_download,tr("Central de downloads","Download manager")) { more=false; showCenter=true }
             Action(R.drawable.ic_download, "Downloads") { more = false; model.showDownloads() }
-            if (!disconnected) Action(R.drawable.ic_devices, tr("Dispositivos","Devices")) {
-                more = false; remote = true; route.openPicker?.invoke()
+            Action(R.drawable.ic_devices, tr("Dispositivos","Devices")) {
+                more = false; if (disconnected) localJam=true else { remote = true; route.openPicker?.invoke() }
             }
             ActionDivider()
             Action(R.drawable.ic_tune, tr("Configurações","Settings"), true) { more = false; settingsOpen = true }

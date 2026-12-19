@@ -114,6 +114,10 @@ internal class Assets(private val app: Aurral, val session: Session) {
         }
         lines
     }
+    fun offlineArt(song:Track) = artworkUrl(session.url,song.cover)?.let { read(picture(it)) }
+    fun offlineLyrics(song:Track) = runCatching {
+        JSONObject(words(song).readText()).getJSONArray("lines")
+    }.getOrNull()
     fun tagCover(song:Track):ByteArray? {
         val url=artworkUrl(session.url,if(song.albumId>0) albumImage(song.albumId,480) else song.cover) ?: return null
         return read(picture(url)) ?: runCatching {

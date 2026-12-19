@@ -14,10 +14,11 @@ android {
     compileSdk = 35
     defaultConfig {
         applicationId = "dev.aurral.android"
+        manifestPlaceholders["appLabel"] = "Aurral"
         minSdk = 26
         targetSdk = 35
-        versionCode = 32
-        versionName = "0.20.2-dev"
+        versionCode = 33
+        versionName = "0.21.0-dev"
     }
     signingConfigs {
         create("release") {
@@ -28,12 +29,19 @@ android {
         }
     }
     buildTypes {
+        if (providers.gradleProperty("jamTest").isPresent) getByName("debug") {
+            manifestPlaceholders["appLabel"] = "Aurral Jam"
+            applicationIdSuffix = ".jamtest"
+            versionNameSuffix = "-jam1"
+        }
         getByName("release") { signingConfig = signingConfigs.getByName("release") }
     }
     buildFeatures { compose = true }
     testOptions {
         unitTests.isIncludeAndroidResources = true
         unitTests.all {
+            // Robolectric installs Conscrypt, which reads the peer address during mutual TLS.
+            it.jvmArgs("--add-opens=java.base/java.net=ALL-UNNAMED")
             it.systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")
             it.maxHeapSize = "1200m"
         }
@@ -62,7 +70,7 @@ dependencies {
     testImplementation("org.robolectric:robolectric:4.14.1")
     testImplementation("junit:junit:4.13.2")
     testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
-    testImplementation("com.squareup.okhttp3:okhttp-tls:4.12.0")
+    implementation("com.squareup.okhttp3:okhttp-tls:4.12.0")
     testImplementation("org.json:json:20240303")
 }
 
