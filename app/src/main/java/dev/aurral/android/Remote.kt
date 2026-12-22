@@ -413,7 +413,7 @@ internal fun RemotePanel(session: Session, player: Player?, route: RemoteRoute, 
                         HorizontalDivider(Modifier.padding(vertical = 8.dp))
                         LoungePanel()
                         OutlinedButton(openLocal, Modifier.fillMaxWidth(), enabled = !jamActive) {
-                            Text(tr("Jam local · Wi-Fi", "Local Jam · Wi-Fi"))
+                            Text(tr("Lounge local · Wi-Fi", "Local Lounge · Wi-Fi"))
                         }
                     } else if (target.isNotEmpty()) {
                         Text(tr("Volte a este dispositivo para iniciar ou entrar em uma Jam.",

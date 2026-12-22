@@ -56,6 +56,9 @@ internal fun LocalJamPanel(app:Aurral,session:Session,player:Player?,dismiss:()-
         }
         onDispose { player?.removeListener(guard) }
     }
+    LaunchedEffect(jam, jam.active) {
+        if (jam.active) app.downloaded.collect { jam.refreshCatalog() }
+    }
     if (jam.ended) {
         LaunchedEffect(Unit) {
             settings = false
@@ -69,7 +72,7 @@ internal fun LocalJamPanel(app:Aurral,session:Session,player:Player?,dismiss:()-
                 JamImage(jam.cover)
                 Column(Modifier.weight(1f).padding(horizontal=10.dp)) {
                     Label(jam.queue.firstOrNull()?.title ?: jam.roomName)
-                    Text("Jam · "+jam.roomName,color=cyan,maxLines=1)
+                    Text("Lounge · "+jam.roomName,color=cyan,maxLines=1)
                 }
                 if(jam.hosting) IconButton(jam::toggle) { PlaybackIcon(jam.playing,Modifier.size(24.dp)) }
                 IconButton({ page=PageJam.Queue; mini=false }) { Icon(painterResource(R.drawable.ic_queue),tr("Fila","Queue")) }
@@ -102,19 +105,19 @@ internal fun LocalJamPanel(app:Aurral,session:Session,player:Player?,dismiss:()-
                     Row(verticalAlignment=Alignment.CenterVertically) {
                         IconButton(back) { Icon(Icons.Default.KeyboardArrowDown,tr("Voltar","Back")) }
                         Text(when(page) {
-                            PageJam.Player -> if(jam.active) jam.roomName else tr("Jam local","Local Jam")
-                            PageJam.Songs -> tr("Adicionar à Jam","Add to Jam")
-                            PageJam.Queue -> tr("Fila da Jam","Jam queue")
+                            PageJam.Player -> if(jam.active) jam.roomName else tr("Lounge local","Local Lounge")
+                            PageJam.Songs -> tr("Adicionar ao Lounge","Add to Lounge")
+                            PageJam.Queue -> tr("Fila do Lounge","Lounge queue")
                         },Modifier.weight(1f).basicMarquee(),style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
                         if(jam.active) IconButton({ settings=true }) { Icon(Icons.Default.MoreVert,tr("Sala","Room")) }
                     }
                     if(jam.status.isNotBlank()) Text(jam.status)
                     if(jam.ended) TextButton(dismiss) { Text(tr("Fechar","Close")) }
                     if(jam.problem.isNotBlank()) Text(jam.problem,color=MaterialTheme.colorScheme.error)
-                    if(jam.connecting || jam.sharing) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    if(jam.connecting || jam.sharing || jam.requesting) LinearProgressIndicator(Modifier.fillMaxWidth())
                     if(!jam.active && !jam.connecting && !jam.ended) Rooms(jam,{ settings=true }) { jam.start(it,player) }
                     if(jam.active) when(page) {
-                        PageJam.Songs -> SongPicker(app,session,jam,back)
+                        PageJam.Songs -> SongPicker(jam,back)
                         PageJam.Player -> JamPlayer(jam,{ settings=true }) { page=it }
                         PageJam.Queue -> JamQueue(jam) { page=PageJam.Songs }
                     }
@@ -125,6 +128,14 @@ internal fun LocalJamPanel(app:Aurral,session:Session,player:Player?,dismiss:()-
                     Text(if(jam.active) jam.roomName else tr("Criar sala","Create room"),style=MaterialTheme.typography.headlineSmall)
                     if(!jam.active) OutlinedTextField(jam.roomName,{ jam.roomName=it.take(40) },Modifier.fillMaxWidth(),
                         label={ Text(tr("Nome da sala","Room name")) },singleLine=true)
+                    Row(verticalAlignment=Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(tr("Compartilhar biblioteca offline","Share offline library"))
+                            Text(tr("Participantes podem ver e enfileirar suas músicas nesta sala.",
+                                "Room members can browse and queue your songs."), style=MaterialTheme.typography.bodySmall)
+                        }
+                        Switch(jam.publishing, jam::publish)
+                    }
                     if(jam.hosting) {
                         Text(tr("Onde tocar?","Where to play?"),fontWeight=FontWeight.Bold)
                         listOf(tr("Todos os aparelhos","All devices"),tr("Só neste aparelho","This device only")).forEachIndexed { i,t ->
@@ -140,7 +151,7 @@ internal fun LocalJamPanel(app:Aurral,session:Session,player:Player?,dismiss:()-
                     if(!jam.active) {
                         Text(tr("Na rede, todos podem ver a música e a capa e entrar na sala.","Anyone on this network can see the song and artwork and join."))
                         Button({ settings=false; jam.start(null,player) },Modifier.fillMaxWidth(),enabled=jam.roomName.isNotBlank()) {
-                            Text(tr("Iniciar Jam","Start Jam"))
+                            Text(tr("Iniciar Lounge","Start Lounge"))
                         }
                     } else {
                         jam.members.entries.forEachIndexed { i,(id,m) ->
@@ -150,11 +161,11 @@ internal fun LocalJamPanel(app:Aurral,session:Session,player:Player?,dismiss:()-
                                 else if(jam.hosting) TextButton({ jam.remove(id,true) }) { Text(tr("Expulsar","Remove")) }
                             }
                         }
-                        TextButton({ settings=false; confirm=true }) { Text(if(jam.hosting) tr("Encerrar Jam","End Jam") else tr("Sair da Jam","Leave Jam"),color=MaterialTheme.colorScheme.error) }
+                        TextButton({ settings=false; confirm=true }) { Text(if(jam.hosting) tr("Encerrar Lounge","End Lounge") else tr("Sair do Lounge","Leave Lounge"),color=MaterialTheme.colorScheme.error) }
                     }
                 }
             }
-            if(confirm && !jam.ended) AlertDialog(onDismissRequest={ confirm=false },title={ Text(if(jam.hosting) tr("Encerrar a Jam?","End Jam?") else tr("Sair da Jam?","Leave Jam?")) },
+            if(confirm && !jam.ended) AlertDialog(onDismissRequest={ confirm=false },title={ Text(if(jam.hosting) tr("Encerrar o Lounge?","End Lounge?") else tr("Sair do Lounge?","Leave Lounge?")) },
                 confirmButton={ TextButton({ confirm=false; jam.leave() }) { Text(tr("Sim","Yes")) } },
                 dismissButton={ TextButton({ confirm=false }) { Text(tr("Cancelar","Cancel")) } })
         }
@@ -185,7 +196,7 @@ internal fun LocalJamPanel(app:Aurral,session:Session,player:Player?,dismiss:()-
                     val pulse by rememberInfiniteTransition(label="scan").animateFloat(.55f,1f,infiniteRepeatable(tween(1200),RepeatMode.Reverse),label="wave")
                     Icon(painterResource(R.drawable.ic_radio),null,Modifier.size(104.dp).graphicsLayer { alpha=pulse; scaleX=pulse; scaleY=pulse },tint=cyan)
                     Text(tr("Procurando salas…","Searching for rooms…"),style=MaterialTheme.typography.titleLarge)
-                    Text(tr("Use o mesmo Wi-Fi ou hotspot do anfitrião. A Jam funciona sem internet.","Join the host’s Wi-Fi or hotspot. No internet required."),Modifier.padding(20.dp))
+                    Text(tr("Use o mesmo Wi-Fi ou hotspot do anfitrião. O Lounge funciona sem internet.","Join the host’s Wi-Fi or hotspot. No internet required."),Modifier.padding(20.dp))
                 }
             }
             if (rooms.isNotEmpty() && matches.isEmpty()) item {
@@ -284,6 +295,12 @@ internal fun LocalJamPanel(app:Aurral,session:Session,player:Player?,dismiss:()-
 
 @Composable private fun ColumnScope.JamQueue(jam:LanSession,add:()->Unit) {
     val upcoming=jam.queue.drop(1)
+    if (jam.unavailable.isNotEmpty()) {
+        TextButton(add) {
+            Text(tr("Indisponíveis · buscar outras cópias","Unavailable · find other copies") +
+                " (" + jam.unavailable.size + ")")
+        }
+    }
     Text(tr("Tocando agora","Now playing"),style=MaterialTheme.typography.titleMedium)
     Row(Modifier.padding(vertical=14.dp),verticalAlignment=Alignment.CenterVertically) {
         JamImage(jam.cover)
@@ -320,56 +337,119 @@ internal fun LocalJamPanel(app:Aurral,session:Session,player:Player?,dismiss:()-
     JamControls(jam)
 }
 
-@Composable private fun ColumnScope.SongPicker(app:Aurral,session:Session,jam:LanSession,back:()->Unit) {
+@Composable private fun ColumnScope.SongPicker(jam:LanSession,back:()->Unit) {
     if (!jam.hosting && !jam.additions) {
         Text(tr("O anfitrião desativou as adições à fila.", "The host disabled queue additions."))
         TextButton(back) { Text(tr("Voltar","Back")) }
         return
     }
-    val library by produceState<Pair<List<Track>,List<SavedGroup>>?>(null,session) {
-        value=withContext(Dispatchers.IO) {
-            val store=Offline(app.noBackupFilesDir,session,app)
-            val songs=store.list().map { it.first }
-            val dates=store.savedDates(songs)
-            songs.sortedByDescending { dates[it.key] } to store.cachedGroups(songs,false)
+    val catalogs = remember(jam) { mutableStateMapOf<String, LoungeCatalog>() }
+    val peers = (jam.members.keys + jam.mine).toList()
+    LaunchedEffect(peers) {
+        catalogs.keys.toList().filterNot { it in peers }.forEach { catalogs.remove(it) }
+        for (id in peers.filterNot { it == jam.mine }) launch {
+            while (isActive) {
+                val peer = jam.members[id] ?: break
+                try {
+                    val updated = jam.catalog(peer, catalogs[id])
+                    if (updated == null) catalogs.remove(id) else catalogs[id] = updated
+                } catch (e: CancellationException) { throw e }
+                catch (_: Exception) { catalogs.remove(id) }
+                delay(6000)
+            }
         }
+    }
+    jam.localCatalog.let { local ->
+        LaunchedEffect(local) { if (local != null) catalogs[jam.mine] = local }
     }
     var query by remember { mutableStateOf("") }
     var tab by remember { mutableIntStateOf(0) }
-    var group by remember { mutableStateOf<SavedGroup?>(null) }
-    val selected=remember { mutableStateListOf<Track>() }
-    val picker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if(uri!=null) { jam.share(uri); back() }
+    var owner by remember { mutableStateOf<String?>(null) }
+    var group by remember { mutableStateOf<LoungeGroup?>(null) }
+    val selected = remember { mutableStateListOf<LoungeTrack>() }
+    val available = catalogs.toMap().filterKeys { it in peers }
+    LaunchedEffect(available) {
+        if (owner !in available.keys) owner = null
+        if (group?.let { it !in available[it.owner]?.groups.orEmpty() } == true) group = null
+        selected.removeAll { available[it.owner]?.byToken?.containsKey(it.token) != true }
     }
-    OutlinedTextField(query,{query=it},Modifier.fillMaxWidth(),placeholder={Text(tr("Buscar na biblioteca offline","Search offline library"))},singleLine=true)
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) { jam.share(uri); back() }
+    }
+    fun name(id: String): String {
+        if (id == jam.mine) return tr("Você","You")
+        val label = jam.members[id]?.name.orEmpty()
+        return if (jam.members.values.count { it.name == label } > 1) "$label · ${peers.indexOf(id) + 1}" else label
+    }
+    val visible = peers.filter { owner == null || owner == it }.mapNotNull { available[it] }
+    val search = remember(query) { MusicQuery(query) }
+    val songs = remember(available, owner, group, query, tab, jam.unavailable) {
+        if (tab > 0 && group == null) emptyList()
+        else {
+            val matches = (group?.songs ?: visible.flatMap { it.songs }).filter { search.matches(it.track) }
+            if (group != null || jam.unavailable.isEmpty()) matches
+            else matches.sortedByDescending { song -> jam.unavailable.any(song::matches) }
+        }
+    }
+    val queued = remember(jam.queue) { jam.queue.groupBy { musicKey(it.title) } }
+    val missing = remember(jam.unavailable) { jam.unavailable.groupBy { musicKey(it.title) } }
+    Row(verticalAlignment=Alignment.CenterVertically) {
+        Text(tr("Compartilhar minha biblioteca","Share my library"), Modifier.weight(1f))
+        Switch(jam.publishing, jam::publish)
+    }
+    OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(),
+        placeholder = { Text(tr("Buscar no Lounge","Search Lounge")) }, singleLine = true)
     Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
         listOf(tr("Músicas","Songs"),tr("Álbuns","Albums"),"Playlists").forEachIndexed { i,label ->
             FilterChip(tab==i,{tab=i;group=null},{Text(label)})
         }
     }
-    group?.let { TextButton({group=null}) { Text("‹ "+it.title) } }
-    val search=remember(query) { MusicQuery(query) }
-    val queued=remember(jam.queue) { jam.queue.map { musicKey(it.title) }.toSet() }
-    if(library==null) LinearProgressIndicator()
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilterChip(owner == null, { owner = null; group = null }, { Text(tr("Todos","Everyone")) })
+        peers.filter { it in available }.forEach { id ->
+            FilterChip(owner == id, { owner = id; group = null }, { Text(name(id)) })
+        }
+    }
+    group?.let { TextButton({group=null}) { Text("‹ "+it.title, maxLines=1) } }
+    if (jam.localCatalog == null) LinearProgressIndicator()
     LazyColumn(Modifier.weight(1f)) {
-        if(tab>0 && group==null) {
-            items(library?.second.orEmpty().filter { (it.type=="Playlist")==(tab==2) && (it.title.contains(query,true) || it.tracks.any(search::matches)) }) { g ->
+        if (tab > 0 && group == null) {
+            val groups = visible.flatMap { it.groups }.filter { g ->
+                g.playlist == (tab == 2) && (search.matches(g.title,"") || g.songs.any { search.matches(it.track) })
+            }
+            if (groups.isEmpty()) item { Text(tr("Nenhum resultado","No results")) }
+            items(groups) { g ->
                 Row(Modifier.fillMaxWidth().clickable {group=g;query=""}.padding(vertical=8.dp),verticalAlignment=Alignment.CenterVertically) {
-                    DownloadArt(g.tracks,Modifier.size(48.dp)); Spacer(Modifier.width(12.dp)); Label(g.title)
+                    if (g.owner == jam.mine) DownloadArt(g.songs.map { it.track }, Modifier.size(48.dp))
+                    else JamImage(null, Modifier.size(48.dp))
+                    Column(Modifier.weight(1f).padding(horizontal=10.dp)) {
+                        Label(g.title)
+                        Text(name(g.owner)+" · "+g.songs.size, color=cyan)
+                    }
                 }
             }
         } else {
-            val songs=(group?.tracks ?: library?.first).orEmpty().filter(search::matches)
-            item { Text(if(songs.isEmpty()) tr("Nenhuma faixa encontrada","No songs found") else if(group==null && query.isBlank()) tr("Baixadas recentemente","Recently downloaded") else tr("Músicas","Songs")) }
-            items(songs) { track ->
-                val checked=track in selected
-                val exists=musicKey(listOf(track.title,track.artist).filter { it.isNotBlank() }.joinToString(" · ")) in queued
-                Row(Modifier.fillMaxWidth().clickable(enabled=!exists && (checked || selected.size+jam.queue.size<32)) {
-                    if(checked) selected.remove(track) else selected.add(track)
+            if (jam.unavailable.isNotEmpty()) item {
+                Text(jam.unavailable.joinToString("\n") { it.title }, maxLines=3, overflow=TextOverflow.Ellipsis, color=Color.LightGray)
+            }
+            if (songs.isEmpty()) item { Text(tr("Nenhuma faixa encontrada","No songs found")) }
+            items(songs) { song ->
+                val checked = song in selected
+                val exists = queued[song.match].orEmpty().any(song::matches)
+                val replacement = missing[song.match].orEmpty().any(song::matches)
+                Row(Modifier.fillMaxWidth().clickable(enabled=checked || (!exists && selected.size+jam.queue.size<32)) {
+                    if (checked) selected.remove(song) else selected.add(song)
                 }.padding(vertical=8.dp),verticalAlignment=Alignment.CenterVertically) {
-                    Cover(track.cover,Modifier.size(48.dp).clip(rounded))
+                    if (song.owner == jam.mine) Cover(song.track.cover,Modifier.size(48.dp).clip(rounded))
+                    else JamImage(null, Modifier.size(48.dp))
                     Column(Modifier.weight(1f).padding(horizontal=10.dp)) {
-                        Label(track.title); Text(track.artist,maxLines=1,color=Color.LightGray)
+                        Row(verticalAlignment=Alignment.CenterVertically) {
+                            Text(song.track.title, Modifier.weight(1f,fill=false),maxLines=1,overflow=TextOverflow.Ellipsis)
+                            Text(name(song.owner), Modifier.padding(start=6.dp).widthIn(max=88.dp),
+                                style=MaterialTheme.typography.labelSmall,color=cyan,maxLines=1,overflow=TextOverflow.Ellipsis)
+                        }
+                        Text(song.track.artist,maxLines=1,color=Color.LightGray)
+                        if (replacement) Text(tr("Cópia alternativa","Alternate copy"), color=cyan)
                     }
                     if(exists) Text(tr("Na fila","Queued"),color=cyan)
                     else Icon(if(checked) Icons.Default.Check else Icons.Default.Add,null,tint=if(checked) cyan else Color.LightGray)
@@ -377,8 +457,8 @@ internal fun LocalJamPanel(app:Aurral,session:Session,player:Player?,dismiss:()-
             }
         }
     }
-    TextButton({picker.launch(arrayOf("audio/*"))},enabled=!jam.sharing && jam.queue.size<32) { Text(tr("Escolher arquivo do aparelho","Choose device file")) }
-    Button({jam.shareTracks(selected.toList()); back()},Modifier.fillMaxWidth(),enabled=!jam.sharing && selected.isNotEmpty() && selected.size+jam.queue.size<=32) {
+    TextButton({picker.launch(arrayOf("audio/*"))},enabled=!jam.requesting && !jam.sharing && jam.queue.size<32) { Text(tr("Escolher arquivo do aparelho","Choose device file")) }
+    Button({jam.addSongs(selected.toList()); back()},Modifier.fillMaxWidth(),enabled=!jam.requesting && !jam.sharing && selected.isNotEmpty() && selected.size+jam.queue.size<=32) {
         Text(tr("Compartilhar e adicionar ","Share and add ")+selected.size+tr(" à fila"," to queue"))
     }
 }

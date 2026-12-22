@@ -13,8 +13,8 @@ import java.io.File
 import java.util.UUID
 import kotlin.math.abs
 
-internal data class LanSong(val key:String, val title:String, val owner:String, val art:Boolean) {
-    fun json() = JSONObject().put("key",key).put("title",title).put("owner",owner).put("art",art)
+internal data class LanSong(val key:String, val title:String, val owner:String, val art:Boolean, val duration:Long = 0) {
+    fun json() = JSONObject().put("key",key).put("title",title).put("owner",owner).put("art",art).put("duration",duration)
 }
 
 internal data class Member(val name:String, val address:LanEndpoint, val seen:Long)
@@ -60,7 +60,7 @@ internal class LanSession(private val app:Aurral, private val account:Session) {
     private val name = account.username.take(40).ifBlank { android.os.Build.MODEL }
     private val hostId get() = remote?.id ?: wire.id
 
-    var roomName by mutableStateOf(tr("Jam de ","Jam · ")+name)
+    var roomName by mutableStateOf(tr("Lounge de ","Lounge · ")+name)
     var volume by mutableFloatStateOf(1f)
         private set
     var buffering by mutableStateOf(false)
@@ -139,6 +139,23 @@ internal class LanSession(private val app:Aurral, private val account:Session) {
         }
         val member=members[id] ?: return denied
         val ok=JSONObject().put("ok",true)
+        if (op == "catalog" || op == "select") {
+            if (!publishing || pages.isEmpty() || (!hosting && elapsedRealtime()-lastContact > 3000)) return denied
+            val library = localCatalog ?: return denied
+            if (op == "catalog") {
+                val page = q.optInt("page", -1)
+                if (page !in pages.indices) return denied
+                ok.put("version", library.version).put("count", pages.size)
+                if (q.optString("known") != library.version) ok.put("rows", pages[page])
+                return ok to null
+            }
+            if (sharing || requesting || (!additions && id != hostId)) return denied
+            val tokens = q.optJSONArray("tokens") ?: return denied
+            if (tokens.length() !in 1..(32 - queue.size)) return denied
+            val selection = List(tokens.length()) { library.byToken[tokens.optString(it)]?.track ?: return denied }
+            submit(selection.map { it to null }, id, if (id == hostId) q.optString("ticket") else null)
+            return ok to null
+        }
         if(op=="words" || op=="thumb") {
             val key=q.getString("key")
             if(queue.none { it.key==key && it.owner==mine } || (!hosting && elapsedRealtime()-lastContact>3000)) return denied
@@ -168,8 +185,11 @@ internal class LanSession(private val app:Aurral, private val account:Session) {
             }
             "offer" -> {
                 val key=q.getString("key")
-                if (!additions || !validKey(key)) return denied
-                if (!enqueue(LanSong(key,q.getString("title").take(150),id,q.optBoolean("art")))) return denied
+                val invitation = invitations[q.optString("ticket")]
+                val invited = invitation != null && invitation.owner == id && invitation.remaining > 0
+                if ((!additions && !invited) || !validKey(key)) return denied
+                if (invitation != null && invited) invitation.remaining--
+                if (!enqueue(LanSong(key,q.getString("title").take(150),id,q.optBoolean("art"),q.optLong("duration")))) return denied
             }
             "leave" -> remove(id)
             else -> return denied
@@ -180,9 +200,13 @@ internal class LanSession(private val app:Aurral, private val account:Session) {
     private fun validKey(key:String) = key.matches(Regex("[a-f0-9-]{36}"))
     private fun enqueue(song:LanSong):Boolean {
         if (queue.size>=32 || queue.any { it.key==song.key }) return false
+        unavailable = unavailable.filterNot { it.sameRecording(song.title, song.duration) }
         queue=queue+song
         return true
     }
+
+    var unavailable by mutableStateOf(listOf<LanSong>())
+        private set
 
     fun remove(id:String,kick:Boolean=false) {
         if (id==hostId) return
@@ -192,6 +216,7 @@ internal class LanSession(private val app:Aurral, private val account:Session) {
         }
         if(previous?.owner==id) previous=null
         members=members-id
+        unavailable = (unavailable + queue.filter { it.owner == id }).takeLast(32)
         queue=queue.filterNot { it.owner==id }
     }
 
@@ -239,7 +264,7 @@ internal class LanSession(private val app:Aurral, private val account:Session) {
             queue=List(songs.length()) {
                 val s=songs.getJSONObject(it)
                 LanSong(s.getString("key").also { key -> require(validKey(key)) },s.getString("title").take(150),
-                    s.getString("owner"),s.optBoolean("art"))
+                    s.getString("owner"),s.optBoolean("art"),s.optLong("duration"))
             }
             lastContact=elapsedRealtime()
             status=""
@@ -358,8 +383,73 @@ internal class LanSession(private val app:Aurral, private val account:Session) {
     private val thumbs=mutableMapOf<String,String>()
     private var previousKey=""
     fun share(uri:Uri) = submit(listOf(null to uri))
-    fun shareTracks(tracks:List<Track>) = submit(tracks.map { it to null })
-    private fun submit(items:List<Pair<Track?,Uri?>>) {
+    var requesting by mutableStateOf(false)
+        private set
+    var publishing by mutableStateOf(false)
+        private set
+    var localCatalog by mutableStateOf<LoungeCatalog?>(null)
+        private set
+    private var pages = emptyList<JSONArray>()
+    private var indexing: Job? = null
+    private class Invitation(val owner: String, var remaining: Int)
+    private val invitations = mutableMapOf<String, Invitation>()
+
+    fun publish(enabled: Boolean) {
+        publishing = enabled
+        pages = emptyList()
+        if (active) refreshCatalog()
+    }
+
+    fun refreshCatalog() {
+        indexing?.cancel()
+        indexing = scope.launch {
+            try {
+                val (library, encoded) = withContext(Dispatchers.IO) {
+                    val catalog = LoungeCatalog.read(Offline(app.noBackupFilesDir, account, app), mine)
+                    catalog to if (publishing) catalog.pages() else emptyList()
+                }
+                localCatalog = library
+                pages = encoded
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) {
+                pages = emptyList()
+                problem = tr("Falha ao ler a biblioteca.", "Could not read library.")
+            }
+        }
+    }
+
+    suspend fun catalog(peer: Member, previous: LoungeCatalog?): LoungeCatalog? =
+        LoungeCatalog.fetch(peer.address.id, previous) { page ->
+            wire.call(peer.address, command("catalog").put("page", page).put("known", previous?.version))
+        }
+
+    fun addSongs(songs: List<LoungeTrack>) {
+        if (!active || requesting || sharing || songs.isEmpty() || (!hosting && !additions)) return
+        val batches = songs.groupBy { it.owner }
+        requesting = true
+        problem = ""
+        scope.launch {
+            var failed = false
+            for ((owner, batch) in batches) {
+                if (owner == mine) continue
+                val ticket = UUID.randomUUID().toString()
+                if (hosting) invitations[ticket] = Invitation(owner, batch.size)
+                try {
+                    val reply = wire.call(members.getValue(owner).address, command("select")
+                        .put("tokens", JSONArray(batch.map { it.token })).put("ticket", ticket))
+                    check(reply.optBoolean("ok"))
+                } catch (e: CancellationException) { throw e }
+                catch (_: Exception) { failed = true }
+                if (hosting) scope.launch { delay(60000); invitations.remove(ticket) }
+            }
+            requesting = false
+            batches[mine]?.let { batch -> submit(batch.map { it.track to null }) }
+            if (failed) problem = tr("Biblioteca ocupada ou indisponível. Tente novamente.",
+                "Library busy or unavailable. Try again.")
+        }
+    }
+
+    private fun submit(items:List<Pair<Track?,Uri?>>, requester: String = mine, ticket: String? = null) {
         if(sharing || !active) return
         sharing=true
         problem=""
@@ -368,7 +458,8 @@ internal class LanSession(private val app:Aurral, private val account:Session) {
                 val offline=Offline(app.noBackupFilesDir,account,app)
                 for((track,external) in items) {
                     ensureActive()
-                    if(!active || (!hosting && !additions)) break
+                    if (!active || (requester != mine && (!publishing || requester !in members)) ||
+                        (!additions && requester != hostId)) break
                     val key=UUID.randomUUID().toString()
                     val file=File(folder,key)
                     val image=File(folder,"$key.jpg")
@@ -403,10 +494,12 @@ internal class LanSession(private val app:Aurral, private val account:Session) {
                         if(image.exists()) thumbs[key]=withContext(Dispatchers.IO) { encodedThumb(image) }
                         if(track!=null) withContext(Dispatchers.IO) { app.api.assets?.offlineLyrics(track) }
                             ?.takeIf { it.toString().length<100000 }?.let { texts[key]=it }
+                        check(requester == mine || (publishing && requester in members))
+                        check(additions || requester == hostId)
                         shared[key]=file
-                        val song=LanSong(key,title,wire.id,image.exists())
+                        val song=LanSong(key,title,wire.id,image.exists(),track?.durationMs ?: 0)
                         if(hosting) check(enqueue(song))
-                        else check(wire.call(requireNotNull(remote),song.json().put("op","offer")).optBoolean("ok"))
+                        else check(wire.call(requireNotNull(remote),song.json().put("op","offer").put("ticket",ticket)).optBoolean("ok"))
                     } catch (e:Exception) {
                         shared.remove(key)
                         texts.remove(key)

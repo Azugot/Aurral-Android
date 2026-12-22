@@ -116,7 +116,7 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
     BackHandler(offline) { leaveDownloads() }
     val app = context.applicationContext as Aurral
     fun showJamHint() {
-        scope.launch { notices.showSnackbar(tr("Use Adicionar músicas na Jam.", "Use Add songs in the Jam.")) }
+        scope.launch { notices.showSnackbar(tr("Use Adicionar músicas no Lounge.", "Use Add songs in the Lounge.")) }
     }
     var randomPlay = false
     val playTracks: (List<Track>,Int) -> Unit = { tracks,index ->
