@@ -41,6 +41,8 @@ internal class MixProcessor : BaseAudioProcessor() {
     }
 
     override fun queueInput(input: ByteBuffer) {
+        // Media3 polls with EMPTY_BUFFER before the first frame. It also backs our initial output.
+        if (!input.hasRemaining()) return
         val output = replaceOutputBuffer(input.remaining()).order(ByteOrder.nativeOrder())
         val effect = tail
         if (effect == Tail.NONE) history = 0
