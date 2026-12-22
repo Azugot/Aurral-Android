@@ -45,11 +45,12 @@ internal fun Deck(song: Track, playing: Boolean, position: Long, duration: Long,
     val context = LocalContext.current
     val app = context.applicationContext as Aurral
     val session = app.session
+    val localPlayback = device == null && app.mixing.local
     if (trackMenu && model != null) {
         val pending by model.pending.collectAsState()
         val saved = song.key in LocalDownloads.current || song.id > 0 && song.id.toString() in LocalDownloads.current
         TrackActions(song,saved,"save:"+song.key in pending,{trackMenu=false},
-            { queueAction(listOf(song),it) },{ addTrack=true },{ model.offline(song,saved) })
+            { queueAction(listOf(song),it) },{ addTrack=true },{ model.offline(song,saved) },showMixing=localPlayback)
     }
     if (addTrack && session != null) PlaylistPicker(session,song.copy(job=null),{addTrack=false}) {
         addTrack=false
@@ -298,6 +299,7 @@ internal fun Deck(song: Track, playing: Boolean, position: Long, duration: Long,
                         Spacer(Modifier.fillMaxSize().background(Color.Black.copy(.56f)).clickable { options=false })
                         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color(0xFF201B22),RoundedCornerShape(topStart=18.dp,topEnd=18.dp))
                             .navigationBarsPadding().verticalScroll(rememberScrollState()).padding(10.dp)) {
+                            if (localPlayback) MixingSwitch(app)
                             TextButton({ options=false; ambient=true },Modifier.fillMaxWidth()) {
                                 Text(tr("Tela sempre ativa","Always-on display"))
                             }

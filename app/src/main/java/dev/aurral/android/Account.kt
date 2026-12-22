@@ -44,10 +44,11 @@ internal fun LanguagePicker() {
     }
 }
 
-private enum class Category { HOME, QOL, STREAM, OFFLINE, BACKUP, SERVER, ACCOUNT, ABOUT }
+private enum class Category { MIX, HOME, QOL, STREAM, OFFLINE, BACKUP, SERVER, ACCOUNT, ABOUT }
 
 @Composable
 private fun categoryTitle(page: Category) = when (page) {
+    Category.MIX -> tr("Mixagem","Mixing")
     Category.HOME -> tr("Configurações", "Settings")
     Category.QOL -> tr("Qualidade de vida","Quality of life (QOL)")
     Category.STREAM -> tr("Qualidade do streaming", "Streaming quality")
@@ -126,6 +127,8 @@ internal fun AppSettings(session: Session, disconnected: Boolean, receive: Boole
                         when (page) {
                             Category.HOME -> {
                                 SettingsGroup(tr("Reprodução","Playback")) {
+                                    CategoryRow(R.drawable.ic_tune, categoryTitle(Category.MIX),
+                                        "Crossfade · Automix") { page = Category.MIX }
                                     CategoryRow(R.drawable.ic_volume,categoryTitle(Category.STREAM),
                                         "Wi-Fi · ${qualityText(wifi)}   /   ${tr("Móvel","Mobile")} · ${qualityText(mobile)}") { page = Category.STREAM }
                                     CategoryRow(R.drawable.ic_download,categoryTitle(Category.OFFLINE),
@@ -150,6 +153,7 @@ internal fun AppSettings(session: Session, disconnected: Boolean, receive: Boole
 
 
                             }
+                            Category.MIX -> MixingSettings()
                             Category.QOL -> {
                                 val jumpy = (context.applicationContext as Aurral).jumpy
                                 ListItem(headlineContent = { Text(tr("Permitir Jumpy Shuffle","Allow Jumpy Shuffle")) },

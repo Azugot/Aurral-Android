@@ -81,6 +81,16 @@ The Android app in English with a sample library, captured from **0.20.0-dev**. 
 - **Full-screen player** offers Minimal and Tabbed layouts with Chill, Beat or black backgrounds. Beat uses local audio. The top controls fade after inactivity and return when you touch the screen.
 - **Playback devices** let you control an Aurral player on the same account. Use **Move playback** to transfer the current track, position and queue between Android and another player, or between two remote players. The transfer replaces the destination queue. Enable incoming control under **Settings → Server** while the Android app is open.
 
+### Mix tracks on this phone (experimental)
+
+In **More → Settings → Mixing**, turn on **Local mixing** and choose a crossfade of 0–12 seconds or enable **Automix**. Mixing is off by default. The first activation uses four seconds. The expanded player’s **⋮** menu and fullscreen settings share this switch. Turning it off keeps your saved transitions. Tracks from the same album keep their original transition by default. Automix uses a four-second fade when it cannot estimate the tempo. Enable **Analyze downloads while charging** to prepare waveforms in the background.
+
+Open a playlist and tap **Mix → Edit transition** between two songs. Compare **Original** with **Mix** in the loop preview, adjust the fade handles, bass or filters, then tap **Save**. Start playback from that playlist in order. The saved transition overrides the defaults for that song pair. **Use default** removes the override.
+
+Waveforms and tempo estimates require compatible local or cached audio. Bar lengths assume 4/4. Beat matching limits speed changes to ±5%. Test with two downloads first. Remote playback, Lounge sessions, repeat-one and Jumpy Shuffle skip the crossfade.
+
+Use **×2**, **×4** or **×8** and the position slider to inspect both waveforms together. **Three bands** sets independent bass, mid and treble crossover times. The editor estimates the Camelot key, the first likely vocal and a possible bass drop from local audio. Instruments can resemble a voice, and weak key estimates are hidden.
+
 ### See your listening activity and personalize the app
 
 - **Activity** shows listening history and server download progress. Review pending files if your account has permission.

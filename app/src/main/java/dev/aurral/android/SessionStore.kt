@@ -26,6 +26,7 @@ class Aurral : Application() {
     internal val playbackSource = PlaybackSource(this)
     val api = AurralApi()
     internal val ahead by lazy { LookAhead(this) }
+    internal val mixing by lazy { MixingPreference(this) }
     internal val lounge by lazy { Lounge(this) }
     internal val center = DownloadCenter()
     internal val playlistSync by lazy { PlaylistSync(this) }

@@ -31,7 +31,7 @@ internal class BassEnvelope {
 }
 
 @androidx.annotation.OptIn(UnstableApi::class)
-internal class BeatRenderers(context: Context,private val app: Aurral): DefaultRenderersFactory(context) {
+internal class BeatRenderers(context: Context,private val app: Aurral, private val mix: MixProcessor? = null, private val visualize: Boolean = true): DefaultRenderersFactory(context) {
     override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink {
         val tap = TeeAudioProcessor(object: TeeAudioProcessor.AudioBufferSink {
             private var rate = 0
@@ -54,6 +54,6 @@ internal class BeatRenderers(context: Context,private val app: Aurral): DefaultR
                 app.beat = envelope.strength
             }
         })
-        return DefaultAudioSink.Builder(context).setAudioProcessors(arrayOf(tap)).build()
+        return DefaultAudioSink.Builder(context).setAudioProcessors(listOfNotNull(mix, tap.takeIf { visualize }).toTypedArray()).build()
     }
 }

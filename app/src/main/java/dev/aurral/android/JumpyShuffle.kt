@@ -69,15 +69,15 @@ internal class JumpyShuffle(app: Aurral, private val draw: (Int) -> Int = { kotl
         }
     }
 
-    fun attach(audio: ExoPlayer): Player {
+    fun attach(audio: ExoPlayer, mixNext: () -> Boolean = { false }): Player {
         player = audio
         audio.addListener(this)
         return object : ForwardingPlayer(audio) {
             override fun seekToNextMediaItem() {
-                if (!jump()) super.seekToNextMediaItem()
+                if (!jump() && !mixNext()) super.seekToNextMediaItem()
             }
             override fun seekToNext() {
-                if (!jump()) super.seekToNext()
+                if (!jump() && !mixNext()) super.seekToNext()
             }
         }
     }

@@ -24,6 +24,7 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <service android:name=".MixAnalysisService" android:exported="true" android:permission="android.permission.BIND_JOB_SERVICE" />
         <service android:name=".PlaylistSyncService" android:exported="true"
             android:permission="android.permission.BIND_JOB_SERVICE" />
         <service android:name=".PlaybackService" android:exported="false" android:foregroundServiceType="mediaPlayback">

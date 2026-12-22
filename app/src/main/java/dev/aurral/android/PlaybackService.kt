@@ -39,18 +39,21 @@ fun Track.media(base: HttpUrl): MediaItem = MediaItem.Builder()
 class PlaybackService : MediaSessionService() {
     private var artwork: SessionArt? = null
     private var journal: PlaybackJournal? = null
+    private var mixer: Mixer? = null
     private var mediaSession: MediaSession? = null
 
     override fun onCreate() {
         super.onCreate()
         val app = application as Aurral
-        val player = app.audioPlayer()
+        val processor = MixProcessor()
+        val player = app.audioPlayer(processor)
+        mixer = Mixer(app, player, processor)
         app.playbackSource.attach(player)
         app.radio = RadioEngine(app,player)
         app.filters.attach(player)
         artwork = SessionArt(app, player).also { player.addListener(it) }
         journal = PlaybackJournal(app, player)
-        mediaSession = MediaSession.Builder(this, app.jumpy.attach(player)).build()
+        mediaSession = MediaSession.Builder(this, app.jumpy.attach(player) { mixer?.manualNext() == true }).build()
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? =
@@ -61,6 +64,7 @@ class PlaybackService : MediaSessionService() {
         (application as Aurral).playbackSource.attach(null)
         (application as Aurral).filters.attach(null)
         (application as Aurral).jumpy.detach()
+        mixer?.close()
         journal?.close()
         artwork?.close()
         mediaSession?.run { player.release(); release() }
@@ -131,8 +135,8 @@ fun Aurral.audioSources(): DataSource.Factory = DataSource.Factory {
 }
 
 @OptIn(UnstableApi::class)
-fun Aurral.audioPlayer(): ExoPlayer {
-    return ExoPlayer.Builder(this,BeatRenderers(this,this))
+internal fun Aurral.audioPlayer(processor: MixProcessor? = null): ExoPlayer {
+    return ExoPlayer.Builder(this,BeatRenderers(this,this,processor))
         .setMediaSourceFactory(DefaultMediaSourceFactory(audioSources()))
         .setAudioAttributes(AudioAttributes.DEFAULT, true)
         .setHandleAudioBecomingNoisy(true)

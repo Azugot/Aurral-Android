@@ -75,6 +75,7 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
     val overview = screen.kind == "overview"
     var showCenter by rememberSaveable { mutableStateOf(false) }
     var more by remember { mutableStateOf(false) }
+    var mixEditor by remember(screen.mix) { mutableStateOf(false) }
     var playlistMenu by remember(screen.mix) { mutableStateOf(false) }
     var playlistFilter by remember(screen.mix) { mutableStateOf<String?>(null) }
     var section by remember(screen.mix) { mutableStateOf(EditSection.TRACKS) }
@@ -115,6 +116,7 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
     fun leaveDownloads() { if (screen.group >= 0) model.chooseGroup(-1) else if (disconnected) model.toggleCached() else model.filter("tracks",false) }
     BackHandler(offline) { leaveDownloads() }
     val app = context.applicationContext as Aurral
+    val canMix = !route.selected && !localJam && app.mixing.active
     fun showJamHint() {
         scope.launch { notices.showSnackbar(tr("Use Adicionar músicas no Lounge.", "Use Add songs in the Lounge.")) }
     }
@@ -126,7 +128,12 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
         else if (route.selected) route.queue(session,tracks,index,"play_queue",randomPlay)
         else player?.run {
             shuffleModeEnabled = randomPlay
-            setMediaItems(tracks.map { it.media(session.url) }, index, 0L)
+            val list = screen.mix?.takeIf { tracks === screen.tracks }
+            val keys = if (list == null) emptyList() else tracks.zipWithNext { a,b -> mixKey(session,list,a,b) }
+            setMediaItems(tracks.mapIndexed { i, track ->
+                val item = track.media(session.url)
+                if (list == null) item else item.withTransition(keys.getOrNull(i),keys.getOrNull(i-1))
+            }, index, 0L)
             prepare()
             play()
         }
@@ -416,6 +423,12 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
                                                     editing = true
                                                 }) { downloadButton() }
                                         }
+                                        if (screen.tracks.size > 1 && canMix) item {
+                                            TextButton({ mixEditor = true }, Modifier.padding(horizontal=12.dp)) {
+                                                Icon(painterResource(R.drawable.ic_tune), null, Modifier.size(20.dp))
+                                                Text(tr("  Mixar","  Mix"))
+                                            }
+                                        }
                                         if (playlistFilter != null) item {
                                             val requester = remember { androidx.compose.ui.focus.FocusRequester() }
                                             OutlinedTextField(playlistFilter.orEmpty(), { playlistFilter = it },
@@ -549,6 +562,12 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
             }
             ActionDivider()
             Action(R.drawable.ic_tune, tr("Configurações","Settings"), true) { more = false; settingsOpen = true }
+        }
+        if (canMix && mixEditor && screen.mix != null && screen.tracks.size > 1) {
+            PlaylistMixer(session, screen.mix, screen.tracks, player, { mixEditor = false }) { ordered ->
+                mixEditor = false
+                playTracks(ordered, 0)
+            }
         }
         if (playlistMenu && screen.mix != null) PlaylistActions(screen.mix, session, !disconnected, screen.tracks.isNotEmpty(), { playlistMenu = false },
             { next -> if (screen.tracks.isNotEmpty()) queueTracks(screen.tracks, next) },

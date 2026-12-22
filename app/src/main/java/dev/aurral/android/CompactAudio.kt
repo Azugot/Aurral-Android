@@ -77,11 +77,11 @@ internal suspend fun compactAudio(file: File, kbps: Int = 96, song: Track? = nul
     }
 }
 
-private suspend fun decode(file: File, sourceSize: Long?, bitrate: Int, consume: suspend (MediaFormat, ByteBuffer) -> Unit): Long {
+internal suspend fun decode(file: File, sourceSize: Long?, bitrate: Int, context: android.content.Context? = null, consume: suspend (MediaFormat, ByteBuffer) -> Unit): Long {
     val extractor = MediaExtractor()
     var decoder: MediaCodec? = null
     try {
-        extractor.setDataSource(file.path)
+        if (context == null) extractor.setDataSource(file.path) else extractor.setDataSource(context, file.mediaUri(), null)
         val index = (0 until extractor.trackCount).first {
             extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true
         }
