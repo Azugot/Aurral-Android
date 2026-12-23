@@ -174,7 +174,7 @@ private val bandColors = listOf(Color(0xFFFFBD56),Color(0xFF45D7CB),Color(0xFFF5
 }
 
 @Composable private fun TrackHeading(song:Track, data:Analysis?) {
-    Row(verticalAlignment=Alignment.CenterVertically) {
+    Row(Modifier.queueSwipe(song),verticalAlignment=Alignment.CenterVertically) {
         Cover(song.cover,Modifier.size(44.dp))
         Column(Modifier.weight(1f).padding(horizontal=10.dp)) {
             Text(song.title, maxLines=1,overflow=TextOverflow.Ellipsis)

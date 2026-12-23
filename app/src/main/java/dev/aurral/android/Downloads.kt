@@ -106,7 +106,7 @@ internal fun Downloads(screen: Screen, model:LibraryModel, open: (Int) -> Unit, 
             items(tiles,key = { it.id }) { tile ->
                 val track = tile.songs.firstOrNull() ?: Track(0,0,tile.title,"")
                 var menu by remember { mutableStateOf(false) }
-                val action = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).combinedClickable(onLongClick={menu=true}) {
+                val action = Modifier.fillMaxWidth().queueSwipe(track,tile.group < 0).clip(RoundedCornerShape(8.dp)).combinedClickable(onLongClick={menu=true}) {
                     if (tile.group >= 0) open(tile.group) else play(songs,songs.indexOf(track))
                 }
                 val label = @Composable {

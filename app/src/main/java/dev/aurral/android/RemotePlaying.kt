@@ -84,8 +84,8 @@ private fun RemoteQueue(data: JSONObject, enabled: Boolean, modifier: Modifier, 
             else TextButton({ send(edit("clear_upcoming")) },enabled = enabled) { Text(tr("Limpar próximas", "Clear upcoming")) }
     }) { i ->
             val row = upcoming[i]
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                val track = remember(row) { runCatching { row.remoteTrack() }.getOrNull() }
+            val track = remember(row) { runCatching { row.remoteTrack() }.getOrNull() }
+            Row(Modifier.queueSwipe(track,enabled),verticalAlignment = Alignment.CenterVertically) {
                 val album = track?.albumId?.takeIf { it>0 } ?: row.optLong("libraryAlbumId",row.optLong("albumId"))
                 Cover(if(album>0) albumImage(album,160) else row.text("artwork"),Modifier.size(40.dp),alternate=row.text("artworkUrl").ifBlank { row.text("artwork") })
                 Spacer(Modifier.width(8.dp))

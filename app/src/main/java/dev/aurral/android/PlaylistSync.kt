@@ -116,14 +116,16 @@ internal class PlaylistSync(private val app: Aurral) {
     }
 
     suspend fun sync(owner: Session, single: MusicList? = null, automatic:Boolean=false): Boolean {
-        if (busy || foregroundBusy?.invoke() == true || !permitted(owner)) return false
-        running = currentCoroutineContext().job
+        if (busy || app.transfers.busy || foregroundBusy?.invoke() == true || !permitted(owner)) return false
+        val task = currentCoroutineContext().job
+        running = task
         var complete = true
         try {
-            if (app.api.routes?.verify() != true) return false
             val center = app.center
             center.clear()
             center.fromSync = true
+            app.transfers.watch(task,foreground=single != null)
+            if (app.api.routes?.verify() != true) return false
             val files = Offline(app.noBackupFilesDir,owner,app)
             val targets = single?.let { mapOf(digest("list:" + it.id) to it.name) } ?: selected.value
             for ((key,name) in targets) {
@@ -145,31 +147,36 @@ internal class PlaylistSync(private val app: Aurral) {
                     center.existing.intValue += (contents.playable.distinctBy { it.key }.size - missing.size).coerceAtLeast(0)
                     missing.forEach { center.set(it,Stage.Pending) }
                     val rate = settings.getInt("kbps",96).takeIf { settings.getBoolean("compact",false) && it in downloadRates }
-                    for ((index,song) in missing.withIndex()) {
-                        if (removed()) break
-                        if (!permitted(owner)) return false
-                        progress.value = "$name · ${index+1}/${missing.size} · ${song.title}"
+                    val pipeline = DownloadPipeline(settings,rate != null)
+                    var finished = 0
+                    progress.value = "$name · 0/${missing.size}"
+                    pipeline.run(missing,canStart={ !removed() && permitted(owner) }) { song ->
                         var checkAt = 0L
                         try {
-                            center.save(files,app,owner,song,rate) {
+                            center.save(pipeline,files,app,owner,song,rate) {
                                 val now = android.os.SystemClock.elapsedRealtime()
                                 if (now >= checkAt) {
                                     checkAt = now + 500
                                     if (removed() || !permitted(owner)) throw java.io.IOException()
                                 }
                             }
-                            center.set(song,Stage.Done)
+                            val index = withContext(Dispatchers.IO) { files.index(listOf(song)) }
+                            if (owner === app.session) {
+                                app.downloaded.value += index
+                                center.set(song,Stage.Done)
+                                app.api.assets?.pin(song)
+                            }
                         } catch (e: CancellationException) { throw e }
                         catch (_: Exception) {
-                            if (removed()) break
-                            center.set(song,Stage.Failed)
-                            complete = false
-                            continue
+                            if (!removed() && owner === app.session) {
+                                center.set(song,Stage.Failed)
+                                complete = false
+                            }
+                        } finally {
+                            progress.value = "$name · ${++finished}/${missing.size}"
                         }
-                        if (owner !== app.session) return false
-                        app.downloaded.value += files.index(listOf(song))
-                        app.api.assets?.pin(song)
                     }
+                    if (!removed() && finished < missing.size) return false
                 } catch (e: CancellationException) { throw e }
                 catch (_: Exception) { complete = false }
             }

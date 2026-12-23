@@ -79,6 +79,8 @@ internal fun TrackActions(track: Track, saved: Boolean, saving: Boolean, dismiss
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal=12.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                 downloadRates.forEach { n -> FilterChip(rate==n,{rate=n},{Text("$n kbps")}) }
             }
+            if (rate > 192) Text(tr("Para aumentar a qualidade, converta a partir do original do servidor.",
+                "For higher quality, re-encode from the server original."),Modifier.padding(horizontal=20.dp),style=MaterialTheme.typography.bodySmall)
             Action(R.drawable.ic_tune,tr("Compactar arquivo local","Compress local file")) { dismiss();options.model.changeQuality(track,rate,true) }
             if(!disconnected) {
                 Action(R.drawable.ic_download,tr("Baixar original e converter","Re-encode from server original")) { dismiss();options.model.changeQuality(track,rate,false) }

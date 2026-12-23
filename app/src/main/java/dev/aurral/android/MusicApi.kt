@@ -32,7 +32,7 @@ enum class Feed(private val translate: () -> String) {
     QUEUE({ tr("Fila", "Queue") }), REVIEW({ tr("Revisão", "Review") }), HISTORY({ "Downloads" }), PLAYS({ tr("Ouvidas", "Listening history") });
     val label get() = translate()
 }
-data class Listen(val title: String, val artist: String, val time: Long)
+data class Listen(val title: String, val artist: String, val time: Long, val track: Track? = null)
 data class Verse(val time: Long?, val value: String)
 const val PAGE = 25
 
@@ -175,7 +175,13 @@ fun AurralApi.activityEvents(session: Session) = callbackFlow {
 
 suspend fun AurralApi.plays(session: Session, offset: Int) =
     get(session, "play-events?limit=$PAGE&offset=$offset").objects("events").map {
-        Listen(it.text("title"), it.text("artist"), it.optLong("playedAt"))
+        val title = it.text("title")
+        val artist = it.text("artist")
+        val id = it.optLong("libraryTrackId",it.optLong("trackId"))
+        val album = it.optLong("libraryAlbumId",it.optLong("albumId"))
+        val job = it.text("trackId").takeIf { key -> key.startsWith("job:") && key.length>4 }?.drop(4)
+        val track = if (job!=null || (id>0 && album>0)) Track(id,album,title,artist,it.text("album"),job=job) else null
+        Listen(title, artist, it.optLong("playedAt"),track)
     }
 
 suspend fun AurralApi.record(session: Session, song: Track, duration: Long, time: Long) {

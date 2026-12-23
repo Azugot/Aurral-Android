@@ -24,10 +24,11 @@ import org.json.JSONObject
 private data class EditPrompt(val label: String, val run: () -> Unit)
 
 @Composable
-internal fun PlaylistEditor(session: Session, list: MusicList?, rows: List<PlaylistEntry>, section: EditSection, close: () -> Unit,
+internal fun PlaylistEditor(session: Session, list: MusicList?, rows: List<PlaylistEntry>, tracks: List<Track>, section: EditSection, close: () -> Unit,
     done: (MusicList?, Boolean) -> Unit) {
     val app = LocalContext.current.applicationContext as Aurral
     val api = app.api
+    val byJob = remember(tracks) { tracks.associateBy { it.job } }
     val scope = rememberCoroutineScope()
     val base = session.url.resolve("api/playlists/static-playlists")!!
     val url = list?.let { base.withId(it.id) } ?: base
@@ -317,7 +318,9 @@ internal fun PlaylistEditor(session: Session, list: MusicList?, rows: List<Playl
                             val songKey=key(rec)
                             val album=rec.optLong("libraryAlbumId")
                             val art=if(album>0) albumImage(album) else rec.text("artworkUrl")
-                            ListItem(headlineContent={ Text(rec.text("trackName"),maxLines=1) },
+                            val trackId=rec.optLong("libraryTrackId")
+                            val track=if(album>0 && trackId>0) Track(trackId,album,rec.text("trackName"),rec.text("artistName"),rec.text("albumName")) else null
+                            ListItem(modifier=Modifier.queueSwipe(track,!busy),headlineContent={ Text(rec.text("trackName"),maxLines=1) },
                                 supportingContent={ Text(rec.text("artistName"),maxLines=1) },
                                 leadingContent={ Cover(art,Modifier.size(48.dp)) },
                                 trailingContent={ IconButton({ execute {
@@ -359,7 +362,8 @@ internal fun PlaylistEditor(session: Session, list: MusicList?, rows: List<Playl
                             val id = row.id
                             val checked = id in selected
                             fun move(to: Int) = reorder(index,to)
-                            Row(verticalAlignment = Alignment.CenterVertically) {
+                            val track = if (row.ready) byJob[id] else null
+                            Row(Modifier.queueSwipe(track,!busy),verticalAlignment = Alignment.CenterVertically) {
                                 Checkbox(checked, { selected = if (it) selected + id else selected - id }, enabled = !busy && id.isNotBlank())
                                 Column(Modifier.weight(1f)) {
                                     ItemTitle(row.title, row.artist)

@@ -6,7 +6,7 @@ import java.io.File
 import java.nio.ByteBuffer
 import kotlinx.coroutines.*
 
-internal val downloadRates = listOf(64,96,128,192)
+internal val downloadRates = listOf(64, 96, 128, 192, 224, 256, 320, 384, 448, 512)
 private const val EOS = MediaCodec.BUFFER_FLAG_END_OF_STREAM
 private const val AAC = MediaFormat.MIMETYPE_AUDIO_AAC
 
@@ -141,8 +141,12 @@ internal suspend fun decode(file: File, sourceSize: Long?, bitrate: Int, context
     }
 }
 
+// AAC-LC allows 6144 bits per channel in each 1024-sample frame.
+internal fun fitsAacFrame(bitrate: Int, rate: Int, channels: Int) =
+    bitrate > 0 && channels in 1..2 && bitrate <= 6L * rate * channels
+
 private class AacWriter(private val file: File, private val bitrate: Int) {
-    private val codec = MediaCodec.createEncoderByType(AAC)
+    private lateinit var codec: MediaCodec
     private var muxer: MediaMuxer? = null
     private val info = MediaCodec.BufferInfo()
     private var firstTime: Long? = null
@@ -158,6 +162,12 @@ private class AacWriter(private val file: File, private val bitrate: Int) {
             setInteger(MediaFormat.KEY_BIT_RATE,bitrate)
             setInteger(MediaFormat.KEY_AAC_PROFILE,MediaCodecInfo.CodecProfileLevel.AACObjectLC)
         }
+        // A default encoder may cap the requested bitrate even when another AAC encoder supports it.
+        codec = if (bitrate > 192_000) {
+            require(fitsAacFrame(bitrate,rate,channels))
+            val name = MediaCodecList(MediaCodecList.REGULAR_CODECS).findEncoderForFormat(format)
+            MediaCodec.createByCodecName(requireNotNull(name))
+        } else MediaCodec.createEncoderByType(AAC)
         codec.configure(format,null,null,MediaCodec.CONFIGURE_FLAG_ENCODE)
         codec.start()
         muxer = MediaMuxer(file.path,MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
@@ -216,7 +226,7 @@ private class AacWriter(private val file: File, private val bitrate: Int) {
     }
 
     fun close() {
-        runCatching { codec.release() }
+        if (::codec.isInitialized) runCatching { codec.release() }
         runCatching { muxer?.release() }
     }
 }

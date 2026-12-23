@@ -62,6 +62,14 @@ class MainActivity : ComponentActivity() {
         )
         setContent {
             val model: LibraryModel = viewModel()
+            val transfers = (application as Aurral).transfers
+            val ask by transfers.askPermission.collectAsStateWithLifecycle()
+            LaunchedEffect(ask) {
+                if (ask && android.os.Build.VERSION.SDK_INT >= 33 && !prefs.getBoolean("askedDownloads",false)) {
+                    prefs.edit().putBoolean("askedDownloads",true).apply()
+                    requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS),82)
+                }
+            }
             val updates = (application as Aurral).updates
             LaunchedEffect(updates) {
                 lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {

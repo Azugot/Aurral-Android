@@ -7,6 +7,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <application
         android:name=".Aurral"
         android:allowBackup="false"
@@ -24,6 +26,8 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <service android:name=".DownloadService" android:exported="false" android:stopWithTask="false"
+            android:foregroundServiceType="dataSync" />
         <service android:name=".MixAnalysisService" android:exported="true" android:permission="android.permission.BIND_JOB_SERVICE" />
         <service android:name=".PlaylistSyncService" android:exported="true"
             android:permission="android.permission.BIND_JOB_SERVICE" />

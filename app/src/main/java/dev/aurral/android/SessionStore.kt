@@ -29,6 +29,7 @@ class Aurral : Application() {
     internal val mixing by lazy { MixingPreference(this) }
     internal val lounge by lazy { Lounge(this) }
     internal val center = DownloadCenter()
+    internal val transfers = BackgroundDownloads(this)
     internal val playlistSync by lazy { PlaylistSync(this) }
     internal val listening = ListeningSync(this)
     internal val downloaded = kotlinx.coroutines.flow.MutableStateFlow<Map<String,java.io.File>>(emptyMap())
@@ -40,6 +41,7 @@ class Aurral : Application() {
         set(value) {
             if (field === value) return
             lounge.reset()
+            transfers.cancel()
             center.clear()
             downloaded.value = emptyMap()
             playlistAliases.clear()

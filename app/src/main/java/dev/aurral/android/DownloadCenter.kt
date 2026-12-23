@@ -14,7 +14,6 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.sync.Mutex
 
 internal enum class Stage(val pt: String, val en: String) {
     Pending("Pendente","Pending"), Fetch("Baixando","Downloading"), Waiting("Fila de compressão","Waiting for compression"),
@@ -24,8 +23,6 @@ internal enum class Stage(val pt: String, val en: String) {
 }
 
 internal class DownloadCenter {
-    private val network = Mutex()
-    private val converter = Mutex()
     val paused = MutableStateFlow(false)
     val rows = mutableStateMapOf<String,Pair<Track,Stage>>()
     val existing = mutableIntStateOf(0)
@@ -49,28 +46,22 @@ internal class DownloadCenter {
         if (paused.value) paused.first { !it }
     }
 
-    suspend fun save(files: Offline, app: Aurral, session: Session, song: Track, kbps: Int?, guard: suspend () -> Unit = {}) {
+    suspend fun save(pipeline: DownloadPipeline, files: Offline, app: Aurral, session: Session, song: Track, kbps: Int?, guard: suspend () -> Unit = {}) {
         suspend fun report(stage: Stage) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
             set(song,stage)
         }
-        val owner = Any()
-        network.lock(owner)
-        try {
+        pipeline.transfer { beginConversion ->
             checkpoint()
             guard()
             report(Stage.Fetch)
             files.download(app.api, session, song, kbps, checkpoint={ checkpoint(); guard() }) {
                 if (kbps != null) {
                     report(Stage.Waiting)
-                    if (app.getSharedPreferences("storage",0).getBoolean("parallel",true)) network.unlock(owner)
-                    converter.lock(owner)
+                    beginConversion()
                     checkpoint()
                     report(Stage.Convert)
                 } else report(Stage.Saving)
             }
-        } finally {
-            if (converter.holdsLock(owner)) converter.unlock(owner)
-            if (network.holdsLock(owner)) network.unlock(owner)
         }
     }
 }
@@ -80,6 +71,20 @@ internal fun ConversionSettings(compact: Boolean) {
     val prefs = LocalContext.current.getSharedPreferences("storage",0)
     var enabled by remember { mutableStateOf(prefs.getBoolean("parallel",true)) }
     var count by remember { mutableIntStateOf(prefs.getInt("waiting",3).coerceIn(1,16)) }
+    var parallel by remember { mutableStateOf(prefs.getBoolean("parallelDownloads",true)) }
+    var limit by remember { mutableIntStateOf(prefs.getInt("downloadLimit",3).coerceIn(1,MAX_DOWNLOADS)) }
+    ListItem(headlineContent={ Text(tr("Downloads simultâneos","Parallel downloads")) },
+        supportingContent={ Text(tr("Vale para o próximo lote, inclusive na sincronização de playlists.",
+            "Applies to the next batch, including playlist sync.")) },
+        trailingContent={ Switch(parallel,{ parallel=it; prefs.edit().putBoolean("parallelDownloads",it).apply() }) })
+    if (parallel) {
+        Text(tr("Máximo de downloads simultâneos","Maximum simultaneous downloads")+" · $limit")
+        Slider(limit.toFloat(),{ limit=kotlin.math.round(it).toInt().coerceIn(1,MAX_DOWNLOADS) },
+            valueRange=1f..MAX_DOWNLOADS.toFloat(),steps=MAX_DOWNLOADS-2,
+            onValueChangeFinished={ prefs.edit().putInt("downloadLimit",limit).apply() })
+        if (compact) Text(tr("A fila de compressão também limita quantas faixas podem baixar ao mesmo tempo.",
+            "The compression queue also limits simultaneous downloads."),style=MaterialTheme.typography.bodySmall)
+    }
     if (!compact) return
     ListItem(headlineContent={ Text(tr("Baixar durante a compressão","Download while compressing")) },
         trailingContent={ Switch(enabled,{ enabled=it; prefs.edit().putBoolean("parallel",it).apply() }) })
@@ -125,7 +130,7 @@ internal fun DownloadPanel(model: LibraryModel, close: () -> Unit) {
                 }
                 LazyColumn {
                     items(rows,key={ it.first.key }) { (song,stage) ->
-                        ListItem(headlineContent={ Text(song.title,maxLines=1,overflow=TextOverflow.Ellipsis) },
+                        ListItem(modifier=Modifier.queueSwipe(song,!offline || stage==Stage.Done || stage==Stage.Existing),headlineContent={ Text(song.title,maxLines=1,overflow=TextOverflow.Ellipsis) },
                             supportingContent={ Text(song.artist,maxLines=1,overflow=TextOverflow.Ellipsis) },
                             trailingContent={ Text(if (paused && stage.active && stage!=Stage.Convert) tr("Pausada","Paused") else tr(stage.pt,stage.en)) })
                     }

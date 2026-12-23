@@ -1,6 +1,8 @@
 package dev.aurral.android
 
 import androidx.compose.material3.MaterialTheme
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.cancel
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -137,6 +139,67 @@ class BrowseUiTest {
         ui.onNodeWithText("Mediana de ouvintes · 20").assertExists()
         ui.onNodeWithContentDescription("Voltar").performClick()
         waitText("Maré")
+    }
+
+    @Test fun swipeTrackBothWaysAndDisableIndependently() {
+        val app = RuntimeEnvironment.getApplication() as Aurral
+        val prefs = app.streaming
+        ui.runOnIdle {
+            player.setMediaItems(listOf(Track(100,2,"A","Artist"), Track(101,2,"B","Artist")).map { it.media(app.session!!.url) })
+        }
+        val song = ui.onNodeWithText("Onda")
+        song.performTouchInput { swipeRight() }
+        ui.runOnIdle {
+            assertEquals(listOf("A","B","Onda"),(0 until player.mediaItemCount).map { player.getMediaItemAt(it).song().title })
+            prefs.edit().putBoolean("swipeQueue",false).apply()
+        }
+        song.performTouchInput { swipeRight() }
+        ui.runOnIdle { assertEquals(3,player.mediaItemCount) }
+        song.performTouchInput { swipeLeft() }
+        ui.runOnIdle {
+            assertEquals(listOf("A","Onda","B","Onda"),(0 until player.mediaItemCount).map { player.getMediaItemAt(it).song().title })
+            prefs.edit().putBoolean("swipeNext",false).apply()
+        }
+        song.performTouchInput { swipeLeft() }
+        ui.runOnIdle { assertEquals(4,player.mediaItemCount) }
+    }
+
+    @Test fun swipeNextPreservesShuffleOrder() {
+        val app = RuntimeEnvironment.getApplication() as Aurral
+        val previous = ui.runOnIdle {
+            player.setMediaItems((1L..5L).map { Track(it,2,"Song $it","Lua").media(app.session!!.url) },2,0)
+            player.shuffleModeEnabled = true
+            player.playbackIndices()
+        }
+        ui.onNodeWithText("Onda").performTouchInput { swipeLeft() }
+        ui.runOnIdle {
+            assertEquals(true,player.shuffleModeEnabled)
+            assertEquals(2,player.currentMediaItemIndex)
+            assertEquals(5,player.nextMediaItemIndex)
+            assertEquals(previous,player.playbackIndices().filter { it != 5 })
+        }
+        ui.onNodeWithText("Onda").performTouchInput { swipeRight() }
+        ui.runOnIdle { assertEquals(6,player.playbackIndices().last()) }
+    }
+
+    @Test fun playlistSwipeCancelsOnReturnAndPreservesJob() {
+        ui.onNodeWithText("Playlists").performScrollTo().performClick()
+        waitText("Azul")
+        ui.onNodeWithText("Azul").performClick()
+        waitText("Rain")
+        val song = ui.onNodeWithText("Rain")
+        song.performTouchInput {
+            down(centerLeft)
+            moveTo(centerRight)
+            moveTo(centerLeft)
+            up()
+        }
+        ui.runOnIdle { assertEquals(0,player.mediaItemCount) }
+        song.performTouchInput { swipeRight() }
+        ui.runOnIdle {
+            assertEquals(1,player.mediaItemCount)
+            assertEquals("first",player.getMediaItemAt(0).song().job)
+        }
     }
 
     @Test fun queueFromPlaylistSheetAndSearchWithinIt() {
@@ -369,6 +432,42 @@ class BrowseUiTest {
             assertEquals(2, player.repeatMode)
             assertEquals(true, player.shuffleModeEnabled)
             journal.close()
+        }
+    }
+
+    @Test fun parallelAlbumContinuesWhenScreenScopeIsCancelled() {
+        val app = RuntimeEnvironment.getApplication() as Aurral
+        val entered = java.util.concurrent.CountDownLatch(2)
+        val release = java.util.concurrent.CountDownLatch(1)
+        val original = server.dispatcher
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                if (request.requestUrl!!.encodedPath.startsWith("/api/library/stream/3/")) {
+                    entered.countDown()
+                    release.await(20,java.util.concurrent.TimeUnit.SECONDS)
+                    return MockResponse().setHeader("Content-Type","audio/mpeg").setBody("abcdef")
+                }
+                return original.dispatch(request)
+            }
+        }
+        val songs = (31L..32L).map { Track(it,3,"Song $it","Artist") }
+        try {
+            ui.runOnIdle {
+                model.downloadAll(Screen(session=app.session,parent=CardItem(3,"Album"),tracks=songs+songs))
+            }
+            ui.waitUntil(10000) { ui.waitForIdle(); entered.count == 0L }
+            ui.runOnIdle {
+                model.viewModelScope.cancel()
+                Assert.assertTrue(app.transfers.busy)
+                assertEquals(TransferProgress(0,2,0,false),app.center.progressSnapshot())
+                val notification = app.transfers.notification()
+                assertEquals(2,notification.extras.getInt(android.app.Notification.EXTRA_PROGRESS_MAX))
+            }
+        } finally { release.countDown() }
+        ui.waitUntil(10000) { ui.waitForIdle(); !app.transfers.busy }
+        ui.runOnIdle {
+            assertEquals(TransferProgress(2,2,0,false),app.center.progressSnapshot())
+            assertEquals(2,Offline(app.noBackupFilesDir,app.session!!,app).list().size)
         }
     }
 
@@ -894,7 +993,7 @@ class BrowseUiTest {
         ui.onNodeWithContentDescription("Conta").performClick()
         ui.onNodeWithText("Armazenamento").performClick()
         val prefs = RuntimeEnvironment.getApplication().getSharedPreferences("storage",0)
-        for (rate in listOf(64,128,192,96)) {
+        for (rate in listOf(64,128,192,224,256,320,384,448,512,96)) {
             ui.onNodeWithText("$rate kbps").performScrollTo().performClick()
             ui.runOnIdle { assertEquals(rate,prefs.getInt("kbps",0)) }
         }

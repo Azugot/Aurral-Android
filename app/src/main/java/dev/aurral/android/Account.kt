@@ -155,6 +155,9 @@ internal fun AppSettings(session: Session, disconnected: Boolean, receive: Boole
                             }
                             Category.MIX -> MixingSettings()
                             Category.QOL -> {
+                                streamSwitch("swipeQueue",true,tr("Deslizar para a direita · Adicionar à fila","Swipe right · Add to queue"))
+                                streamSwitch("swipeNext",true,tr("Deslizar para a esquerda · Tocar a seguir","Swipe left · Play next"))
+                                HorizontalDivider(Modifier.padding(vertical=12.dp))
                                 val jumpy = (context.applicationContext as Aurral).jumpy
                                 ListItem(headlineContent = { Text(tr("Permitir Jumpy Shuffle","Allow Jumpy Shuffle")) },
                                     trailingContent = { Switch(jumpy.allowed,jumpy::allow) })

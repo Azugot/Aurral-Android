@@ -90,7 +90,7 @@ internal fun ActivityPanel(session: Session, player: Player?, reload: Int, model
                     }) }
                 }
                 items(plays) { listen ->
-                    Column(Modifier.fillMaxWidth().clickable(onClickLabel = tr("Buscar faixa", "Find track")) {
+                    Column(Modifier.fillMaxWidth().queueSwipe(listen.track).clickable(onClickLabel = tr("Buscar faixa", "Find track")) {
                         model.select(Tab.SEARCH, listen.title)
                     }.padding(vertical = 6.dp)) {
                         ItemTitle(listen.title, listen.artist)

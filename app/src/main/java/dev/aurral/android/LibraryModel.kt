@@ -119,7 +119,7 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
     private val sent = MutableStateFlow(setOf<String>())
     val requested = sent.asStateFlow()
 
-    private val slots = kotlinx.coroutines.sync.Semaphore(2)
+    private lateinit var singlePipeline: DownloadPipeline
     private val downloads = mutableMapOf<String, Job>()
 
     private var batch: Job? = null
@@ -228,6 +228,7 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
         indexing?.cancel()
         probe?.cancel()
         batch?.cancel()
+        app.transfers.cancel()
         center.clear()
         lastGroup = null
         saved.value = emptyMap()
@@ -283,7 +284,7 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
                 state.value = Screen(session = session, busy = true, kind = "overview")
                 indexing = viewModelScope.launch {
                     try {
-                        while (app.playlistSync.busy) delay(250)
+                        while (app.playlistSync.busy || app.transfers.busy) delay(250)
                         WidgetState.render(app)
                         Offline(app.noBackupFilesDir,session,app).migrate { i,total ->
                             progress.value = tr("Movendo músicas","Moving music")+" · $i/$total"
@@ -741,13 +742,14 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
         val kbps = downloadQuality
         val key = "save:" + track.key
         downloads[key]?.let { it.cancel(); return }
+        if (downloads.isEmpty()) singlePipeline = DownloadPipeline(storage,kbps != null)
         if (!remove) {
-            if (lastGroup != null) center.clear()
+            if (downloads.isEmpty()) center.clear()
             lastGroup = null
             center.set(track,Stage.Pending)
         }
         sending.value += key
-        val task = viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+        val task = (if (remove) viewModelScope else app.transfers.scope).launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
             try {
                 val files = Offline(app.noBackupFilesDir,session,app)
                 if (remove) withContext(Dispatchers.IO) {
@@ -756,26 +758,25 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
                     app.api.assets?.unpin(copy,files.list().map { it.first })
                 }
                 else {
-                    slots.acquire()
-                    try {
+                    singlePipeline.forSong(track) {
                         val copy = withContext(Dispatchers.IO) { LocalCopies(files.list().map { it.first }).find(track) }
-                        if (copy == null) center.save(files,app,session,track,kbps)
+                        if (copy == null) center.save(singlePipeline,files,app,session,track,kbps)
                         else center.set(track,Stage.Existing)
                         withContext(Dispatchers.IO) { files.keepSingle(copy ?: track) }
                         if (copy == null) center.set(track,Stage.Done)
                         app.api.assets?.pin(copy ?: track)
-                    } finally { slots.release() }
+                    }
                 }
                 if (app.session === session) {
                     withContext(kotlinx.coroutines.NonCancellable) { updateGroups(session) }
                     if (tabs[Tab.LIBRARY]?.kind == "offline") tabs.remove(Tab.LIBRARY)
                     if (state.value.kind == "offline") refresh()
-                    notices.send(if (remove) tr("Cópia local removida.", "Local copy removed.") else tr("Disponível offline · ", "Available offline · ") + track.title)
+                    notices.trySend(if (remove) tr("Cópia local removida.", "Local copy removed.") else tr("Disponível offline · ", "Available offline · ") + track.title)
                 }
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
                 if (!remove && app.session === session) center.set(track,Stage.Failed)
-                if (app.session === session) notices.send(tr("Falha ao salvar ou remover. Confira a conexão e o espaço livre.", "Could not save or remove. Check connection and free space."))
+                if (app.session === session) notices.trySend(tr("Falha ao salvar ou remover. Confira a conexão e o espaço livre.", "Could not save or remove. Check connection and free space."))
             } finally {
                 if (app.session === session) {
                     sending.value -= key
@@ -785,6 +786,7 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
             }
         }
         downloads[key] = task
+        if (!remove) app.transfers.watch(task)
         task.start()
     }
 
@@ -982,7 +984,7 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
         lastGroup = page
         val id = page.mix?.let { "list:" + it.id } ?: "album:" + page.parent?.id
         val files = Offline(app.noBackupFilesDir,session,app)
-        batch = viewModelScope.launch {
+        batch = app.transfers.scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
             try {
                 val kbps = downloadQuality
                 progress.value = tr("Preparando ", "Preparing ") + title
@@ -1001,38 +1003,29 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
                 }
                 var failed = page.unavailable
                 val prefs = app.getSharedPreferences("storage",0)
-                val overlap = kbps != null && prefs.getBoolean("parallel",true)
-                val waiting = if (overlap) prefs.getInt("waiting",3).coerceIn(1,16) else 0
+                val pipeline = DownloadPipeline(prefs,kbps != null)
                 center.existing.intValue = songs.distinctBy { it.key }.size - unique.size
                 unique.forEach { center.set(it,Stage.Pending) }
                 var completed = 0
                 progress.value = "$title · 0/${unique.size}"
-                coroutineScope {
-                    // One active conversion plus bounded slots for downloading and waiting files.
-                    val capacity = kotlinx.coroutines.sync.Semaphore(1 + waiting)
-                    for (song in unique) {
-                        capacity.acquire()
-                        launch {
-                            try {
-                                center.save(files,app,session,song,kbps)
-                                val item = withContext(Dispatchers.IO) { files.index(listOf(song)) }
-                                if (app.session === session) app.downloaded.value += item
-                                center.set(song,Stage.Done)
-                                app.api.assets?.pin(song)
-                            } catch (e: CancellationException) { throw e }
-                            catch (_: Exception) {
-                                failed++
-                                center.set(song,Stage.Failed)
-                            } finally {
-                                capacity.release()
-                                progress.value = "$title · ${++completed}/${unique.size}"
-                            }
-                        }
+                pipeline.run(unique) { song ->
+                    try {
+                        center.save(pipeline,files,app,session,song,kbps)
+                        val item = withContext(Dispatchers.IO) { files.index(listOf(song)) }
+                        if (app.session === session) app.downloaded.value += item
+                        center.set(song,Stage.Done)
+                        app.api.assets?.pin(song)
+                    } catch (e: CancellationException) { throw e }
+                    catch (_: Exception) {
+                        failed++
+                        center.set(song,Stage.Failed)
+                    } finally {
+                        progress.value = "$title · ${++completed}/${unique.size}"
                     }
                 }
-                notices.send(if (failed == 0) tr("Disponível offline · $title", "Available offline · $title") else tr("$title · $failed indisponíveis. Tente baixar novamente.", "$title · $failed unavailable. Try downloading again."))
+                notices.trySend(if (failed == 0) tr("Disponível offline · $title", "Available offline · $title") else tr("$title · $failed indisponíveis. Tente baixar novamente.", "$title · $failed unavailable. Try downloading again."))
             } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { notices.send(message(e)) }
+            catch (e: Exception) { notices.trySend(message(e)) }
             finally {
                 if (app.session === session) {
                     center.finish()
@@ -1043,6 +1036,8 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         }
+        app.transfers.watch(requireNotNull(batch))
+        batch?.start()
     }
 
     fun playlistChanged(updated: MusicList? = null, removed: Boolean = false) {

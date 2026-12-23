@@ -155,10 +155,7 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
         else if (app.lounge.guest.active) app.lounge.guest.submit(tracks)
         else if (route.selected) route.queue(session,tracks,0,if (next) "queue_next" else "add_to_queue")
         else player?.run {
-            val position = if (next) (currentMediaItemIndex + 1).coerceIn(0, mediaItemCount)
-                else manualQueueEnd()
-            addMediaItems(position, tracks.map { it.media(session.url) })
-            if (playbackState == Player.STATE_IDLE) prepare()
+            app.playbackSource.enqueue(this,tracks.map { it.media(session.url) },next)
             scope.launch { notices.showSnackbar(if (next) tr("Toca a seguir", "Playing next") else tr("Adicionada à fila", "Added to queue")) }
         }
     }
@@ -203,7 +200,13 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
                 (it.job != null && aliases[it.stream(session.url).toString()] in downloads)
         }.map { it.key }
     }
-    CompositionLocalProvider(LocalQueue provides queueTracks,LocalStyle provides style,LocalDownloads provides localKeys,
+    val swipeQueue = streamSwitch("swipeQueue")
+    val swipeNext = streamSwitch("swipeNext")
+    val queueAvailable = !localJam && (player != null || route.selected)
+    val guest = app.lounge.guest
+    val swipes = QueueSwipes(queueAvailable && swipeQueue && (!guest.active || guest.room?.optBoolean("guestQueueEnabled")==true),
+        queueAvailable && swipeNext && !guest.active)
+    CompositionLocalProvider(LocalQueueSwipes provides swipes,LocalQueue provides queueTracks,LocalStyle provides style,LocalDownloads provides localKeys,
         LocalTrackOptions provides TrackOptions(model, if (disconnected || player == null) null else startRadio)) {
     ArtworkProvider(session) {
     ThemedApp(tints,if (route.selected) route.cover else localArt) {
@@ -578,7 +581,7 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
                 confirmButton = { Button({ model.offline(track,true); removeCopy = null }) { Text(tr("Remover", "Remove")) } },
                 dismissButton = { TextButton({ removeCopy = null }) { Text(tr("Voltar", "Back")) } })
         }
-        if (editing) PlaylistEditor(session, screen.mix, screen.entries, section, { editing = false }) { updated, removed ->
+        if (editing) PlaylistEditor(session, screen.mix, screen.entries, screen.tracks, section, { editing = false }) { updated, removed ->
             editing = false
             model.playlistChanged(updated, removed)
         }
@@ -616,12 +619,12 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
                 Switch(compact,model::setCompact)
             }
             DownloadFolder(batch.isEmpty(), { settingsOpen=false; model.scanMusic(it) }) { settingsOpen=false; model.moveDownloads() }
-            Text(if (compact) tr("Novos downloads em AAC a $kbps kbps.", "New downloads use AAC at $kbps kbps.") else tr("Novos downloads na qualidade do servidor.", "New downloads use server quality."))
+            Text(if (compact) tr("Meta para novos downloads em AAC · $kbps kbps", "AAC target for new downloads · $kbps kbps") else tr("Novos downloads na qualidade do servidor.", "New downloads use server quality."))
             Text(tr("Qualidade da compactação", "Compression quality"),fontWeight=FontWeight.Bold)
             Column {
                 downloadRates.forEach { rate ->
                     val selected = rate == kbps
-                    val estimate = String.format(java.util.Locale.forLanguageTag("pt-BR"),"%.1f MB",rate*.03)
+                    val estimate = String.format(if (english) java.util.Locale.US else java.util.Locale.forLanguageTag("pt-BR"),"%.1f MB",rate*.03)
                     Row(Modifier.fillMaxWidth().heightIn(min=48.dp)
                         .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,RoundedCornerShape(12.dp))
                         .clickable { model.setQuality(rate) }.padding(horizontal=10.dp),
@@ -632,7 +635,7 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
                     }
                 }
             }
-            Text(tr("Estimativa para 4 minutos de áudio. Taxas menores ocupam menos espaço e reduzem a qualidade.", "Estimate for four minutes of audio. Lower bitrates save space at the cost of audio quality."),style=MaterialTheme.typography.bodySmall)
+            Text(tr("Estimativa para 4 minutos de áudio. Taxas altas dependem do aparelho e do áudio de origem.", "Estimate for four minutes of audio. Higher rates depend on the device and source audio."),style=MaterialTheme.typography.bodySmall)
             HorizontalDivider()
             Text(tr("Compactar os downloads atuais substitui cada cópia local após a verificação. Arquivos incompatíveis ou sem economia ficam como estão. Para recuperar a qualidade original, baixe novamente com a opção desligada.", "Compression replaces each local copy after verification. Unsupported files and files with no size savings stay unchanged. To restore original quality, turn off compression and download again."))
             OutlinedButton({ settingsOpen=false; model.compressDownloads() },enabled=batch.isEmpty()) {
@@ -720,7 +723,7 @@ private fun SongRow(track: Track, enabled: Boolean, active: Boolean, pending: Bo
         }
     }
 
-    if (grid) Column(Modifier.fillMaxWidth().clickable(enabled=enabled,onClick=play)) {
+    if (grid) Column(Modifier.fillMaxWidth().queueSwipe(track,enabled).clickable(enabled=enabled,onClick=play)) {
         Box(contentAlignment=Alignment.TopEnd) {
             Cover(if(track.albumId>0) albumImage(track.albumId,320) else track.cover,Modifier.fillMaxWidth().aspectRatio(1f))
             Surface(color=MaterialTheme.colorScheme.surface.copy(alpha=.84f),shape=RoundedCornerShape(12.dp)) { options() }
@@ -736,7 +739,7 @@ private fun SongRow(track: Track, enabled: Boolean, active: Boolean, pending: Bo
         }
         return
     }
-    Row(Modifier.fillMaxWidth().clickable(enabled = enabled, onClickLabel = tr("Reproduzir", "Play"), onClick = play)
+    Row(Modifier.fillMaxWidth().queueSwipe(track,enabled).clickable(enabled = enabled, onClickLabel = tr("Reproduzir", "Play"), onClick = play)
         .padding(start = 16.dp, end = 4.dp, top = 7.dp, bottom = 7.dp), verticalAlignment = Alignment.CenterVertically) {
         Cover(track.cover, Modifier.size(50.dp))
         if (playlist) Box(Modifier.padding(start = 12.dp).size(7.dp).background(

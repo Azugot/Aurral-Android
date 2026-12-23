@@ -33,6 +33,31 @@ internal class PlaybackSource(private val app: Aurral) : Player.Listener {
         audio?.addListener(this)
     }
 
+    // Controllers cannot set Media3's shuffle order. Insert on the attached player
+    // when shuffled, keeping the existing playback order and current item intact.
+    fun enqueue(controller: Player, items: List<MediaItem>, next: Boolean) {
+        val audio = player ?: controller as? ExoPlayer
+        if (audio != null && audio.shuffleModeEnabled && audio.mediaItemCount > 0) {
+            val order = audio.playbackIndices().toMutableList()
+            val after = order.indexOf(audio.currentMediaItemIndex) + 1
+            val position = if (next) after else (after until order.size)
+                .firstOrNull { audio.getMediaItemAt(order[it]).automatic } ?: order.size
+            val count = order.size
+            order.addAll(position, items.indices.map { count + it })
+            audio.addMediaItems(items)
+            if (audio.mediaItemCount == order.size) {
+                audio.setShuffleOrder(androidx.media3.exoplayer.source.ShuffleOrder.DefaultShuffleOrder(
+                    order.toIntArray(), kotlin.random.Random.nextLong()))
+            }
+            if (audio.playbackState == Player.STATE_IDLE) audio.prepare()
+            return
+        }
+        val position = if (next) (controller.currentMediaItemIndex + 1).coerceIn(0,controller.mediaItemCount)
+            else controller.manualQueueEnd()
+        controller.addMediaItems(position,items)
+        if (controller.playbackState == Player.STATE_IDLE) controller.prepare()
+    }
+
     private fun current(): String? {
         val session = app.session ?: return null
         return player?.currentMediaItem?.song()?.stream(session.url)?.toString()
