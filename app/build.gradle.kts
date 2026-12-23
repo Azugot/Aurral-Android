@@ -17,8 +17,8 @@ android {
         manifestPlaceholders["appLabel"] = "Aurral"
         minSdk = 26
         targetSdk = 35
-        versionCode = 37
-        versionName = "0.24.0-dev"
+        versionCode = 38
+        versionName = "0.24.1-dev"
     }
     signingConfigs {
         create("release") {

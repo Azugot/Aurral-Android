@@ -42,11 +42,13 @@ class Aurral : Application() {
             if (field === value) return
             lounge.reset()
             transfers.cancel()
+            field?.let { DownloadRecovery(this,it).clear() }
             center.clear()
             downloaded.value = emptyMap()
             playlistAliases.clear()
             field = value
             playlistSync.bind(value)
+            value?.let { DownloadRecovery(this,it).schedulePending() }
             api.routes = value?.let { ServerRoutes(this,it) }
             api.assets = value?.let { Assets(this,it).apply { offline = api.blocked } }
         }

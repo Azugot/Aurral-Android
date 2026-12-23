@@ -123,7 +123,7 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
     private val downloads = mutableMapOf<String, Job>()
 
     private var batch: Job? = null
-    private val storageBusy get() = indexing?.isActive == true || batch?.isActive == true || app.playlistSync.busy
+    private val storageBusy get() = app.transfers.recovering || indexing?.isActive == true || batch?.isActive == true || app.playlistSync.busy
     val saved = MutableStateFlow<Map<String,Boolean>>(emptyMap())
     private suspend fun updateGroups(session: Session) {
         val (known,index) = withContext(Dispatchers.IO) {
@@ -150,6 +150,7 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
         manualOffline.value = on
         app.streaming.edit().putBoolean("offline",on).apply()
         app.api.blocked = on
+        if (!on) app.session?.let { DownloadRecovery(app,it).schedulePending() }
         app.playlistSync.schedule()
         if (on) {
             app.lounge.reset()
@@ -760,10 +761,16 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
                 else {
                     singlePipeline.forSong(track) {
                         val copy = withContext(Dispatchers.IO) { LocalCopies(files.list().map { it.first }).find(track) }
-                        if (copy == null) center.save(singlePipeline,files,app,session,track,kbps)
-                        else center.set(track,Stage.Existing)
-                        withContext(Dispatchers.IO) { files.keepSingle(copy ?: track) }
-                        if (copy == null) center.set(track,Stage.Done)
+                        if (copy == null) {
+                            DownloadRecovery(app,session).protect(listOf(track),kbps,single=true) {
+                                center.save(singlePipeline,files,app,session,track,kbps)
+                                withContext(Dispatchers.IO) { files.keepSingle(track) }
+                                center.set(track,Stage.Done)
+                            }
+                        } else {
+                            center.set(track,Stage.Existing)
+                            withContext(Dispatchers.IO) { files.keepSingle(copy) }
+                        }
                         app.api.assets?.pin(copy ?: track)
                     }
                 }
@@ -855,15 +862,21 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
             val skipped = mutableMapOf<Skip,Int>()
             try {
                 val songs = withContext(Dispatchers.IO) { files.list() }
-                songs.forEachIndexed { i, (song, _) ->
-                    progress.value = tr("Compactando · ${i+1} de ${songs.size} · ${song.title}", "Compressing · ${i+1} of ${songs.size} · ${song.title}")
-                    val bytes = try { files.compress(song,kbps) { skipped[it] = (skipped[it] ?: 0) + 1 } }
+                var finished = 0
+                val pipeline = DownloadPipeline(storage.encoderCount(),null)
+                progress.value = tr("Compactando","Compressing")+" · 0/${songs.size}"
+                pipeline.run(songs.map { it.first }) { song ->
+                    var reason: Skip? = null
+                    val bytes = try { files.compress(song,kbps) { reason = it } }
                     catch(e:CancellationException) { throw e }
-                    catch(_:Exception) { skipped[Skip.CHECK]=(skipped[Skip.CHECK] ?: 0)+1; 0L }
+                    catch(_:Exception) { reason = Skip.CHECK; 0L }
+                    // Merge each worker's result on the main dispatcher.
+                    reason?.let { skipped[it] = (skipped[it] ?: 0) + 1 }
                     if (bytes > 0) {
                         savedBytes += bytes
                         changed++
                     }
+                    progress.value = tr("Compactando","Compressing")+" · ${++finished}/${songs.size}"
                 }
                 val space = android.text.format.Formatter.formatShortFileSize(app,savedBytes)
                 compressionReport.value = (listOf(tr("Compactadas $changed de ${songs.size} · $space liberados", "Compressed $changed of ${songs.size} · $space freed")) +
@@ -1008,19 +1021,21 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
                 unique.forEach { center.set(it,Stage.Pending) }
                 var completed = 0
                 progress.value = "$title · 0/${unique.size}"
-                pipeline.run(unique) { song ->
-                    try {
-                        center.save(pipeline,files,app,session,song,kbps)
-                        val item = withContext(Dispatchers.IO) { files.index(listOf(song)) }
-                        if (app.session === session) app.downloaded.value += item
-                        center.set(song,Stage.Done)
-                        app.api.assets?.pin(song)
-                    } catch (e: CancellationException) { throw e }
-                    catch (_: Exception) {
-                        failed++
-                        center.set(song,Stage.Failed)
-                    } finally {
-                        progress.value = "$title · ${++completed}/${unique.size}"
+                DownloadRecovery(app,session).protect(unique,kbps) {
+                    pipeline.run(unique) { song ->
+                        try {
+                            center.save(pipeline,files,app,session,song,kbps)
+                            val item = withContext(Dispatchers.IO) { files.index(listOf(song)) }
+                            if (app.session === session) app.downloaded.value += item
+                            center.set(song,Stage.Done)
+                            app.api.assets?.pin(song)
+                        } catch (e: CancellationException) { throw e }
+                        catch (_: Exception) {
+                            failed++
+                            center.set(song,Stage.Failed)
+                        } finally {
+                            progress.value = "$title · ${++completed}/${unique.size}"
+                        }
                     }
                 }
                 notices.trySend(if (failed == 0) tr("Disponível offline · $title", "Available offline · $title") else tr("$title · $failed indisponíveis. Tente baixar novamente.", "$title · $failed unavailable. Try downloading again."))

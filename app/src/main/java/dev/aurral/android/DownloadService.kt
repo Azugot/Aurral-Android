@@ -32,12 +32,14 @@ internal fun DownloadCenter.progressSnapshot(): TransferProgress {
 internal class BackgroundDownloads(private val app: Aurral) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val jobs = mutableSetOf<Job>()
+    var recovering = false
     val busy get() = jobs.isNotEmpty()
     val askPermission = MutableStateFlow(false)
     private val manager get() = app.getSystemService(NotificationManager::class.java)!!
     private val handler = Handler(Looper.getMainLooper())
     private var updates: Job? = null
     private var foreground = false
+    private val serviceIntent by lazy { Intent(app,DownloadService::class.java) }
 
     fun watch(job: Job, foreground: Boolean = true) {
         jobs.add(job)
@@ -47,7 +49,7 @@ internal class BackgroundDownloads(private val app: Aurral) {
                 if (!busy) {
                     updates?.cancel()
                     updates = null
-                    if (this.foreground) app.stopService(Intent(app,DownloadService::class.java))
+                    if (this.foreground) app.stopService(serviceIntent)
                     this.foreground = false
                     manager.cancel(NOTIFICATION)
                     askPermission.value = false
@@ -60,7 +62,7 @@ internal class BackgroundDownloads(private val app: Aurral) {
         if (foreground) {
             askPermission.value = !allowed()
             this.foreground = try {
-                app.startForegroundService(Intent(app,DownloadService::class.java)) != null
+                app.startForegroundService(serviceIntent) != null
             } catch (_: IllegalStateException) { false }
               catch (_: SecurityException) { false }
         }
@@ -105,6 +107,38 @@ internal class BackgroundDownloads(private val app: Aurral) {
 }
 
 class DownloadService : Service() {
+    private val monitor = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val lock by lazy {
+        getSystemService(android.os.PowerManager::class.java)!!.newWakeLock(
+            android.os.PowerManager.PARTIAL_WAKE_LOCK,"Aurral:downloads").apply { setReferenceCounted(false) }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        monitor.launch {
+            val center = (application as Aurral).center
+            center.paused.collect { paused ->
+                if (paused) {
+                    if (lock.isHeld) lock.release()
+                } else {
+                    lock.acquire(10 * 60_000L)
+                }
+            }
+        }
+        monitor.launch {
+            while (isActive) {
+                delay(8 * 60_000L)
+                if (!(application as Aurral).center.paused.value) lock.acquire(10 * 60_000L)
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        monitor.cancel()
+        if (lock.isHeld) lock.release()
+        super.onDestroy()
+    }
+
     private val downloads get() = (application as Aurral).transfers
     override fun onBind(intent: Intent?) = null
 

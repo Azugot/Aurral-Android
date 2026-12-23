@@ -85,8 +85,18 @@ internal fun ConversionSettings(compact: Boolean) {
         if (compact) Text(tr("A fila de compressão também limita quantas faixas podem baixar ao mesmo tempo.",
             "The compression queue also limits simultaneous downloads."),style=MaterialTheme.typography.bodySmall)
     }
+    var encoders by remember { mutableIntStateOf(prefs.encoderCount()) }
+    Text(tr("Compressões simultâneas","Simultaneous conversions")+" · $encoders")
+    Slider(encoders.toFloat(),{ encoders=kotlin.math.round(it).toInt().coerceIn(1,MAX_ENCODERS) },
+        valueRange=1f..MAX_ENCODERS.toFloat(),steps=MAX_ENCODERS-2,
+        onValueChangeFinished={ prefs.edit().putInt("encoderLimit",encoders).apply() })
+    Text(tr("Vale para o próximo lote. Reduza para 1 se o aparelho aquecer ou falhar ao converter.",
+        "Applies to the next batch. Reduce to 1 if the phone gets hot or conversions fail."),
+        style=MaterialTheme.typography.bodySmall)
     if (!compact) return
     ListItem(headlineContent={ Text(tr("Baixar durante a compressão","Download while compressing")) },
+        supportingContent={ Text(tr("Desativar processa novos downloads um por vez.",
+            "Turn off to process new downloads one at a time.")) },
         trailingContent={ Switch(enabled,{ enabled=it; prefs.edit().putBoolean("parallel",it).apply() }) })
     if (enabled) {
         Text(tr("Limite de faixas em espera","Waiting tracks limit")+" · $count")

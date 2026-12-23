@@ -20,7 +20,7 @@ internal suspend fun compactAudio(file: File, kbps: Int = 96, song: Track? = nul
     require(kbps in downloadRates)
     val bitrate = kbps * 1000
     val original = file.length()
-    val temp = File(file.parentFile, ".compact.m4a")
+    val temp = File(file.parentFile, ".compact-${java.util.UUID.randomUUID()}.m4a")
     val stamp = file.lastModified()
     var writer: AacWriter? = null
     var reason = Skip.CODEC

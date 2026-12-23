@@ -3,6 +3,7 @@ package dev.aurral.android
 import androidx.compose.material3.MaterialTheme
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.async
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -433,6 +434,31 @@ class BrowseUiTest {
             assertEquals(true, player.shuffleModeEnabled)
             journal.close()
         }
+    }
+
+    @Test fun recoveryOnlyFetchesUnfinishedTracks() {
+        val app = RuntimeEnvironment.getApplication() as Aurral
+        val owner = app.session!!
+        val files = Offline(app.noBackupFilesDir,owner,app)
+        val existing = Track(8,2,"Onda","Lua")
+        val missing = Track(0,0,"Chuva","Lua",job="j")
+        val folder = java.io.File(app.noBackupFilesDir,"transfers/" + owner.ownerKey)
+        val recovery = DownloadRecovery(app,owner)
+        val result = ui.runOnIdle {
+            app.transfers.scope.async {
+                files.download(app.api,owner,existing)
+                recovery.protect(listOf(existing,missing),null) {
+                    // Preserve the exact plan left on disk by an interrupted process.
+                    folder.listFiles()!!.single().copyTo(java.io.File(folder,"interrupted.json"))
+                }
+                recovery.resume()
+            }
+        }
+        ui.waitUntil(15000) { ui.waitForIdle(); result.isCompleted }
+        Assert.assertTrue(kotlinx.coroutines.runBlocking { result.await() })
+        assertEquals(1,streamingRates.size)
+        assertEquals(setOf(existing.key,missing.key),files.list().map { it.first.key }.toSet())
+        assertEquals(0,folder.listFiles()!!.size)
     }
 
     @Test fun parallelAlbumContinuesWhenScreenScopeIsCancelled() {

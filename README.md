@@ -139,11 +139,13 @@ Under **Settings → Offline listening**, enable **Save space** to convert new d
 
 **Settings → Offline listening → Parallel downloads** sets how many songs can download at once. The default is 3. Choose 1–16 or turn it off for one transfer at a time. Changes apply to the next batch, including playlist sync.
 
-Downloads continue when you turn off the screen or dismiss the app from Recents. Allow notifications on Android 13 or later to see the number saved out of the total missing songs. Android can still stop transfers if you force-stop the app, the process is killed or the system's data sync time limit is reached. Restart a collection download to fetch only missing songs.
+Downloads continue when you turn off the screen or dismiss the app from Recents. Allow notifications on Android 13 or later to see the number saved out of the total missing songs. If Android kills the process during a batch, a scheduled recovery job checks local files and restarts missing tracks when network and storage conditions allow. The system can delay recovery. Force-stopping the app interrupts work until you reopen it.
 
 Open **More → Download manager** to check each track, pause or resume the current batch and retry failures. Pausing allows an active conversion to finish. The queue lives in the current session.
 
-With **Save space** enabled, **Download while compressing** lets transfers continue while the phone converts one song at a time. The waiting list defaults to three tracks and accepts 1–16. Downloads in progress reserve slots in that queue to limit temporary storage. Turn off **Download while compressing** for sequential processing.
+**Simultaneous conversions** sets the number of tracks compressed at once, from 1 to 4 (default 2). It applies to the next batch and to **Compress existing downloads**. Reduce the limit if your device gets hot or runs out of codec resources.
+
+With **Save space** enabled, **Download while compressing** lets transfers continue during conversion. The waiting list defaults to three tracks and accepts 1–16. Downloads in progress reserve slots in that queue to limit temporary storage. Turn off **Download while compressing** for sequential processing.
 
 **Compress existing downloads** uses the selected bitrate. The app verifies each replacement and keeps the original local file when conversion fails or saves no space. For one song, open **⋮ → Download quality**. Compress the local file to save space, re-encode from a fresh server original to increase the bitrate, or restore the original. New AAC files include common tags and available cover art. To recover tags lost in an earlier conversion, re-encode from the server original. Server files are unchanged.
 

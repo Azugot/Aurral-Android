@@ -51,8 +51,31 @@ class DownloadPipelineTest {
         }
     }
 
+    @Test fun independentEncoderLimitEvenWithOneDownloadSlot() = runBlocking {
+        for (requested in listOf(1,2,4,16)) {
+            val pipeline = DownloadPipeline(1,1,requested)
+            val expected = requested.coerceAtMost(4)
+            var active = 0
+            var peak = 0
+            val release = CompletableDeferred<Unit>()
+            withTimeout(5000) {
+                pipeline.run(songs) {
+                    pipeline.transfer { convert ->
+                        convert()
+                        peak = maxOf(peak,++active)
+                        if (active == expected) release.complete(Unit)
+                        release.await()
+                        yield()
+                        active--
+                    }
+                }
+            }
+            assertEquals(expected,peak)
+        }
+    }
+
     @Test fun cancellationReleasesSlotsAndEncoder() = runBlocking {
-        val pipeline = DownloadPipeline(2,2)
+        val pipeline = DownloadPipeline(2,2,2)
         val started = CompletableDeferred<Unit>()
         val batch = launch {
             pipeline.run(songs) {

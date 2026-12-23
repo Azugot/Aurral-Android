@@ -11,45 +11,52 @@ import kotlinx.coroutines.sync.withLock
 
 internal const val MAX_DOWNLOADS = 16
 
-// Snapshot the limits once per batch. All transfers share one encoder.
-internal class DownloadPipeline(parallelism: Int, waiting: Int?) {
+internal const val MAX_ENCODERS = 4
+internal fun SharedPreferences.encoderCount() = getInt("encoderLimit",2).coerceIn(1,MAX_ENCODERS)
+
+// Snapshot limits once per batch. Each conversion owns its decoder, encoder and muxer.
+internal class DownloadPipeline(parallelism: Int, waiting: Int?, encoders: Int = 1) {
     constructor(prefs: SharedPreferences, compact: Boolean) : this(
         if (prefs.getBoolean("parallelDownloads",true)) prefs.getInt("downloadLimit",3) else 1,
         when {
             !compact -> null
             !prefs.getBoolean("parallel",true) -> 0
             else -> prefs.getInt("waiting",3).coerceIn(1,16)
-        }
+        },
+        prefs.encoderCount()
     )
 
     private val limit = parallelism.coerceIn(1,MAX_DOWNLOADS)
-    // Reserve temporary space before starting a download, including one encoder slot.
-    private val capacity = if (waiting == null) limit else 1 + waiting.coerceIn(0,16)
+    private val encoderLimit = if (waiting == 0) 1 else encoders.coerceIn(1,MAX_ENCODERS)
+    // Downloading tracks reserve space in the queue before creating temporary files.
+    private val capacity = if (waiting == null) limit else encoderLimit + waiting.coerceIn(0,16)
     private val slots = Semaphore(capacity)
     private val network = Semaphore(limit)
-    private val converter = Mutex()
+    private val converter = Semaphore(encoderLimit)
 
     // Recheck local copies after a concurrent request for the same recording completes.
     private val recordings = Array(64) { Mutex() }
-    private val lookups = Semaphore(limit)
+    private val lookups = Semaphore(capacity)
     suspend fun forSong(song: Track, save: suspend () -> Unit) {
         val key = musicKey(song.title) to musicKey(song.artist)
         recordings[key.hashCode().and(63)].withLock { lookups.withPermit { save() } }
     }
 
     suspend fun transfer(save: suspend (beginConversion: suspend () -> Unit) -> Unit) = slots.withPermit {
-        val owner = Any()
+        var converting = false
         network.acquire()
         var fetching = true
         try {
             save {
+                check(fetching)
                 fetching = false
                 network.release()
-                converter.lock(owner)
+                converter.acquire()
+                converting = true
             }
         } finally {
             if (fetching) network.release()
-            if (converter.holdsLock(owner)) converter.unlock(owner)
+            if (converting) converter.release()
         }
     }
 

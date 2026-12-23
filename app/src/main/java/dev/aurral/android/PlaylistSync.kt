@@ -89,7 +89,7 @@ internal class PlaylistSync(private val app: Aurral) {
         if(startNow) jobs.schedule(builder(IMMEDIATE).setMinimumLatency(1000L).build())
     }
 
-    private fun permitted(owner: Session): Boolean {
+    internal fun permitted(owner: Session): Boolean {
         val net = app.getSystemService(ConnectivityManager::class.java) ?: return false
         return app.session === owner && !app.api.blocked && net.activeNetwork != null &&
             (mobile || (!net.isActiveNetworkMetered && app.streamNetwork() == StreamNetwork.WIFI)) &&
@@ -150,30 +150,32 @@ internal class PlaylistSync(private val app: Aurral) {
                     val pipeline = DownloadPipeline(settings,rate != null)
                     var finished = 0
                     progress.value = "$name · 0/${missing.size}"
-                    pipeline.run(missing,canStart={ !removed() && permitted(owner) }) { song ->
-                        var checkAt = 0L
-                        try {
-                            center.save(pipeline,files,app,owner,song,rate) {
-                                val now = android.os.SystemClock.elapsedRealtime()
-                                if (now >= checkAt) {
-                                    checkAt = now + 500
-                                    if (removed() || !permitted(owner)) throw java.io.IOException()
+                    DownloadRecovery(app,owner).protect(missing,rate,playlist=key,kept=single == null || automatic) {
+                        pipeline.run(missing,canStart={ !removed() && permitted(owner) }) { song ->
+                            var checkAt = 0L
+                            try {
+                                center.save(pipeline,files,app,owner,song,rate) {
+                                    val now = android.os.SystemClock.elapsedRealtime()
+                                    if (now >= checkAt) {
+                                        checkAt = now + 500
+                                        if (removed() || !permitted(owner)) throw java.io.IOException()
+                                    }
                                 }
+                                val index = withContext(Dispatchers.IO) { files.index(listOf(song)) }
+                                if (owner === app.session) {
+                                    app.downloaded.value += index
+                                    center.set(song,Stage.Done)
+                                    app.api.assets?.pin(song)
+                                }
+                            } catch (e: CancellationException) { throw e }
+                            catch (_: Exception) {
+                                if (!removed() && owner === app.session) {
+                                    center.set(song,Stage.Failed)
+                                    complete = false
+                                }
+                            } finally {
+                                progress.value = "$name · ${++finished}/${missing.size}"
                             }
-                            val index = withContext(Dispatchers.IO) { files.index(listOf(song)) }
-                            if (owner === app.session) {
-                                app.downloaded.value += index
-                                center.set(song,Stage.Done)
-                                app.api.assets?.pin(song)
-                            }
-                        } catch (e: CancellationException) { throw e }
-                        catch (_: Exception) {
-                            if (!removed() && owner === app.session) {
-                                center.set(song,Stage.Failed)
-                                complete = false
-                            }
-                        } finally {
-                            progress.value = "$name · ${++finished}/${missing.size}"
                         }
                     }
                     if (!removed() && finished < missing.size) return false
@@ -201,19 +203,20 @@ class PlaylistSyncService : JobService() {
                 val owner = app.session ?: withContext(Dispatchers.IO) { SessionStore(app).read() }
                 if (owner == null || app.api.blocked) false else {
                     if (app.session == null) app.session = owner
-                    !app.playlistSync.sync(owner)
+                    if (params.jobId == RECOVER_DOWNLOADS) !DownloadRecovery(app,owner).resume()
+                    else !app.playlistSync.sync(owner)
                 }
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) { true }
             tasks.remove(params.jobId)
-            jobFinished(params,retry && params.jobId == IMMEDIATE)
+            jobFinished(params,retry && params.jobId != PERIODIC)
         }
         return true
     }
 
     override fun onStopJob(params: JobParameters): Boolean {
         tasks.remove(params.jobId)?.cancel()
-        return params.jobId == IMMEDIATE
+        return params.jobId != PERIODIC
     }
 
     override fun onDestroy() {
