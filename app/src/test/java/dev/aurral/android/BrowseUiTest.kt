@@ -294,6 +294,30 @@ class BrowseUiTest {
         }
     }
 
+    @Test fun tapAndDragPositionOnPausedLocalTrack() {
+        val app = RuntimeEnvironment.getApplication() as Aurral
+        val file = java.io.File(app.cacheDir,"seek.wav")
+        file.writeBytes(testWave().readByteArray())
+        try {
+            ui.runOnIdle {
+                val song = Track(55,2,"Seek test","Lua").media(app.session!!.url)
+                player.setMediaItem(song.buildUpon().setUri(android.net.Uri.fromFile(file)).build())
+                player.prepare()
+            }
+            waitText("Seek test")
+            ui.onNodeWithText("Seek test").performClick()
+            waitText("Tocando agora")
+            val slider = ui.onNodeWithContentDescription("Posição da música")
+            slider.assertIsEnabled().performTouchInput { click(center) }
+            ui.runOnIdle { Assert.assertTrue(player.currentPosition in 470L..530L) }
+            slider.performTouchInput { swipe(center,centerRight) }
+            ui.runOnIdle {
+                Assert.assertTrue(player.currentPosition > 900L)
+                Assert.assertFalse(player.playWhenReady)
+            }
+        } finally { file.delete() }
+    }
+
     @Test fun expandsPlayerAndEditsQueue() {
         val session = (RuntimeEnvironment.getApplication() as Aurral).session!!
         ui.runOnIdle {

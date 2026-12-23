@@ -6,7 +6,6 @@ import android.os.SystemClock
 import androidx.media3.common.*
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import kotlinx.coroutines.*
 import kotlin.math.*
 
@@ -224,7 +223,7 @@ internal class Mixer(private val app: Aurral, private val main: ExoPlayer, priva
             val url = next.song().stream(session.url).toString()
             if (app.streamNetwork() == StreamNetwork.MOBILE && !app.streaming.getBoolean("aheadMobile",false) &&
                 app.indexedAudio(url) == null && app.ahead.lookup(session,url) == null) return
-            deck = ExoPlayer.Builder(app,BeatRenderers(app,app,second,false)).setMediaSourceFactory(DefaultMediaSourceFactory(app.audioSources()))
+            deck = ExoPlayer.Builder(app,BeatRenderers(app,app,second,false)).setMediaSourceFactory(app.songSources())
                 .build().apply {
                     volume = 0f
                     setMediaItem(next)
