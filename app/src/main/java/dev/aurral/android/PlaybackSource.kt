@@ -8,7 +8,7 @@ import java.util.concurrent.ConcurrentHashMap
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 internal class PlaybackSource(private val app: Aurral) : Player.Listener {
-    private data class Origin(val local: Boolean, val hasCopy: Boolean)
+    private data class Origin(val local: Boolean, val hasCopy: Boolean, val preloaded:Boolean)
     private val origins = ConcurrentHashMap<String, Origin>()
     private var player: ExoPlayer? = null
     val networkChecks = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1)
@@ -58,6 +58,17 @@ internal class PlaybackSource(private val app: Aurral) : Player.Listener {
         if (controller.playbackState == Player.STATE_IDLE) controller.prepare()
     }
 
+    // Queue edits from the phone can use the service player to preserve the exact shuffle permutation.
+    fun queuePlayer(controller:Player):Player = player ?: controller
+
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    fun reorder(audio:Player, order:List<Int>) {
+        if (audio is ExoPlayer && audio.shuffleModeEnabled) {
+            audio.setShuffleOrder(androidx.media3.exoplayer.source.ShuffleOrder.DefaultShuffleOrder(
+                order.toIntArray(),kotlin.random.Random.nextLong()))
+        } else audio.applyPlaybackOrder(order)
+    }
+
     private fun current(): String? {
         val session = app.session ?: return null
         return player?.currentMediaItem?.song()?.stream(session.url)?.toString()
@@ -70,8 +81,8 @@ internal class PlaybackSource(private val app: Aurral) : Player.Listener {
         return retry?.takeIf { it.first == uri }?.second ?: app.streaming.getBoolean("localFirst",false)
     }
 
-    fun record(uri: String, local: Boolean, hasCopy: Boolean) {
-        origins[uri] = Origin(local,hasCopy)
+    fun record(uri: String, local: Boolean, hasCopy: Boolean, preloaded:Boolean=false) {
+        origins[uri] = Origin(local,hasCopy,preloaded)
     }
 
     override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
@@ -166,7 +177,7 @@ internal class PlaybackSource(private val app: Aurral) : Player.Listener {
         val origin = origins[current() ?: return ""] ?: return ""
         val format = audio.audioFormat
         return listOfNotNull(
-            if (origin.local) "Local" else "Online",
+            if(origin.preloaded) tr("Pré-carregada","Preloaded") else if (origin.local) "Local" else "Online",
             format?.sampleMimeType?.substringAfter('/')?.replace("mp4a-latm","AAC")?.uppercase(),
             format?.bitrate?.takeIf { it > 0 }?.let { "${it/1000} kbps" },
             format?.sampleRate?.takeIf { it > 0 }?.let { "$it Hz" }

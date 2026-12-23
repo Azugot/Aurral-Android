@@ -97,7 +97,7 @@ internal fun TrackActions(track: Track, saved: Boolean, saving: Boolean, dismiss
                 TextButton({ info = false }) { Text(tr("Voltar", "Back")) }
             }
         } else {
-            if (showMixing) MixingSwitch(context.applicationContext as Aurral)
+            if (showMixing) { MixingSwitch(context.applicationContext as Aurral); SleepPicker(context.applicationContext as Aurral) }
             QueueActions { dismiss(); enqueue(it) }
             if (downloaded && options != null) {
                 val app = context.applicationContext as Aurral

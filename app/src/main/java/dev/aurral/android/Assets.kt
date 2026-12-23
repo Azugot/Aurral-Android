@@ -3,7 +3,7 @@ package dev.aurral.android
 import android.net.ConnectivityManager
 import java.io.File
 import java.io.IOException
-import java.security.MessageDigest
+import okio.ByteString.Companion.encodeUtf8
 import kotlinx.coroutines.*
 import okhttp3.*
 import okhttp3.ResponseBody.Companion.toResponseBody
@@ -11,8 +11,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import org.json.JSONObject
 import org.json.JSONArray
 
-internal fun digest(value: String) = MessageDigest.getInstance("SHA-256").digest(value.toByteArray())
-    .joinToString("") { "%02x".format(it) }
+internal fun digest(value: String) = value.encodeUtf8().sha256().hex()
 internal fun Aurral.connected(session: Session): Boolean =
     session.url.host in setOf("localhost","127.0.0.1") || getSystemService(ConnectivityManager::class.java)?.activeNetwork != null
 

@@ -80,7 +80,8 @@ class PlaybackStartTest {
                 audio.setMediaItem(track.media(session.url))
                 audio.prepare()
                 awaitReady()
-                assertEquals(248000L,audio.trackDuration())
+                // Media3 can finish indexing before READY and report the frame duration instead of the rounded tag.
+                assertEquals(248000.0,audio.trackDuration().toDouble(),50.0)
                 assertTrue("The player disabled seeking",audio.isCurrentMediaItemSeekable)
                 for (target in listOf(124000L,15000L)) {
                     audio.seekTo(target)

@@ -14,6 +14,23 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import java.util.concurrent.atomic.AtomicLong
+import android.os.SystemClock
+import android.os.PowerManager
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+internal fun retryTransfer(error:java.io.IOException) = when(error) {
+    is HttpError -> error.status in listOf(408,429,500,502,503,504)
+    is java.net.SocketException, is java.net.SocketTimeoutException,
+    is java.net.UnknownHostException, is java.io.EOFException, is java.net.ProtocolException -> true
+    else -> false
+}
+
+internal fun Aurral.limitCompression() = android.os.Build.VERSION.SDK_INT>=29 &&
+    streaming.getBoolean("thermal",true) &&
+    getSystemService(PowerManager::class.java).currentThermalStatus >= PowerManager.THERMAL_STATUS_MODERATE
+
 
 internal enum class Stage(val pt: String, val en: String) {
     Pending("Pendente","Pending"), Fetch("Baixando","Downloading"), Waiting("Fila de compressão","Waiting for compression"),
@@ -27,8 +44,20 @@ internal class DownloadCenter {
     val rows = mutableStateMapOf<String,Pair<Track,Stage>>()
     val existing = mutableIntStateOf(0)
 
+    val received = AtomicLong()
+    val before = AtomicLong()
+    val after = AtomicLong()
+    val started = AtomicLong()
+    private val thermal = Mutex()
+    suspend fun <T> encode(app:Aurral, block:suspend ()->T):T =
+        if(app.limitCompression()) thermal.withLock { block() } else block()
+
     var fromSync = false
     fun clear() {
+        received.set(0)
+        before.set(0)
+        after.set(0)
+        started.set(0)
         fromSync = false
         rows.clear()
         existing.intValue = 0
@@ -50,17 +79,41 @@ internal class DownloadCenter {
         suspend fun report(stage: Stage) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
             set(song,stage)
         }
-        pipeline.transfer { beginConversion ->
-            checkpoint()
-            guard()
-            report(Stage.Fetch)
-            files.download(app.api, session, song, kbps, checkpoint={ checkpoint(); guard() }) {
-                if (kbps != null) {
-                    report(Stage.Waiting)
-                    beginConversion()
+        val retries = app.streaming.getInt("retries",2).coerceIn(0,5)
+        var attempt = 0
+        while(true) {
+            var fetching = true
+            var locked = false
+            try {
+                pipeline.transfer { beginConversion ->
                     checkpoint()
-                    report(Stage.Convert)
-                } else report(Stage.Saving)
+                    guard()
+                    started.compareAndSet(0,SystemClock.elapsedRealtime())
+                    report(Stage.Fetch)
+                    files.download(app.api,session,song,kbps,checkpoint={ checkpoint(); guard() },
+                        received={ received.addAndGet(it.toLong()) },
+                        compressed={ input,output -> before.addAndGet(input); after.addAndGet(output) }) {
+                        fetching = false
+                        if (kbps != null) {
+                            report(Stage.Waiting)
+                            beginConversion()
+                            checkpoint()
+                            if(app.limitCompression()) {
+                                thermal.lock()
+                                locked=true
+                                checkpoint()
+                            }
+                            report(Stage.Convert)
+                        } else report(Stage.Saving)
+                    }
+                }
+                return
+            } catch(error:java.io.IOException) {
+                if(!fetching || attempt>=retries || !retryTransfer(error)) throw error
+                report(Stage.Pending)
+                kotlinx.coroutines.delay(1000L shl attempt++)
+            } finally {
+                if(locked) thermal.unlock()
             }
         }
     }
@@ -93,6 +146,8 @@ internal fun ConversionSettings(compact: Boolean) {
     Text(tr("Vale para o próximo lote. Reduza para 1 se o aparelho aquecer ou falhar ao converter.",
         "Applies to the next batch. Reduce to 1 if the phone gets hot or conversions fail."),
         style=MaterialTheme.typography.bodySmall)
+    NumberSetting(LocalContext.current.applicationContext as Aurral,"retries",tr("Tentativas extras","Automatic retries"),0..5,2)
+    streamSwitch("thermal",true,tr("Reduzir compressões simultâneas ao aquecer","Limit parallel compression when warm"))
     if (!compact) return
     ListItem(headlineContent={ Text(tr("Baixar durante a compressão","Download while compressing")) },
         supportingContent={ Text(tr("Desativar processa novos downloads um por vez.",
@@ -131,6 +186,7 @@ internal fun DownloadPanel(model: LibraryModel, close: () -> Unit) {
                 if (rows.isEmpty() && existing==0) Text(tr("Nenhum download iniciado.","No downloads started."))
                 else {
                     Text(tr("$existing já salvas · $saved novas · $failed falhas","$existing already saved · $saved new · $failed failed"))
+                    DownloadStats(center,active,paused,rows.map { it.second })
                     if (active) TextButton({ center.paused.value = !paused }) {
                         Text(if (paused) tr("Retomar","Resume") else tr("Pausar","Pause"))
                     }
@@ -167,4 +223,39 @@ internal fun ReviewDialog(review: MatchReview) {
             }
         } },
         confirmButton={ TextButton({ review.result.complete(-1) }) { Text(tr("Ignorar","Skip")) } })
+}
+
+@Composable
+private fun DownloadStats(center:DownloadCenter,active:Boolean,paused:Boolean,stages:List<Stage>) {
+    val context = LocalContext.current
+    fun size(n:Long) = android.text.format.Formatter.formatShortFileSize(context,n)
+    var speed by remember { mutableLongStateOf(0L) }
+    var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+    LaunchedEffect(active,paused) {
+        speed=0
+        while(active && !paused) {
+            val base=center.received.get()
+            val start=SystemClock.elapsedRealtime()
+            kotlinx.coroutines.delay(1000)
+            now=SystemClock.elapsedRealtime()
+            speed=(center.received.get()-base).coerceAtLeast(0)*1000/(now-start).coerceAtLeast(1)
+        }
+    }
+    if(active) {
+        val fetch = stages.count { it==Stage.Fetch }
+        val convert = stages.count { it==Stage.Convert }
+        val waiting = stages.count { it==Stage.Waiting }
+        val saved = stages.count { it==Stage.Done }
+        val elapsed = now-center.started.get()
+        val eta = if(saved>0 && elapsed>0 && !paused && center.started.get()>0)
+            " · ~"+timeLabel(elapsed*stages.count { it.active }/saved) else ""
+        Text(tr("$fetch baixando · $convert comprimindo · $waiting aguardando",
+            "$fetch downloading · $convert compressing · $waiting waiting"),style=MaterialTheme.typography.bodySmall)
+        if(!paused) Text(size(speed)+"/s"+eta,style=MaterialTheme.typography.bodySmall)
+    }
+    val original=center.before.get()
+    if(original>0) {
+        val result=center.after.get()
+        Text(size(original)+" → "+size(result)+" · −"+(100*(original-result)/original)+"%",style=MaterialTheme.typography.bodySmall)
+    }
 }

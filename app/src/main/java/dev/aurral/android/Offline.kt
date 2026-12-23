@@ -2,7 +2,6 @@ package dev.aurral.android
 
 import java.io.File
 import java.io.IOException
-import java.security.MessageDigest
 import kotlinx.coroutines.*
 import okhttp3.Request
 import org.json.JSONObject
@@ -35,9 +34,7 @@ internal class Offline(root: File, private val session: Session, context: androi
             } else if(File(dir,"shared").exists()) shared?.move(dir,song,organizeOnly=true)
         }
     }
-    private val owner = MessageDigest.getInstance("SHA-256")
-        .digest((session.url.toString() + "\u0000" + session.username).toByteArray())
-        .joinToString("") { "%02x".format(it) }
+    private val owner = digest(session.url.toString() + "\u0000" + session.username)
     private val folder = File(root, "audio/$owner")
     private val prefix = session.url.resolve("api/library/stream/")!!.toString()
     private val jobs = session.url.resolve("api/playlists/stream/")!!.toString()
@@ -100,7 +97,8 @@ internal class Offline(root: File, private val session: Session, context: androi
         }.getOrNull() }.sortedBy { it.first.title.lowercase() }
 
     suspend fun download(api: AurralApi, session: Session, song: Track, kbps: Int? = null, replace:Boolean=false,
-        checkpoint: suspend () -> Unit = {}, downloaded: suspend () -> Unit = {}) = withContext(Dispatchers.IO) {
+        checkpoint: suspend () -> Unit = {}, received:(Int)->Unit = {},
+        compressed:(Long,Long)->Unit = {_,_->}, downloaded: suspend () -> Unit = {}) = withContext(Dispatchers.IO) {
         val destination = entry(song)
         if (!replace && destination.exists()) {
             if (size(destination)>0) return@withContext
@@ -127,10 +125,12 @@ internal class Offline(root: File, private val session: Session, context: androi
                         if (count < 0) break
                         if (audio.length() % (4 * 1024 * 1024) < count && folder.usableSpace < 32L * 1024 * 1024) throw IOException(tr("Espaço insuficiente", "Insufficient space"))
                         output.write(buf,0,count)
+                        received(count)
                     }
                 }
                 if (audio.length() == 0L || (body.contentLength() > 0 && audio.length() != body.contentLength())) throw IOException()
             }
+            val original = File(temp,"audio").length()
             downloaded()
             if (kbps != null) {
                 val delta=compactAudio(File(temp,"audio"),kbps,song,{api.assets?.tagCover(song)})
@@ -154,11 +154,13 @@ internal class Offline(root: File, private val session: Session, context: androi
                 .put("artist",song.artist).put("album",song.album).put("title",song.title).toString())
             ensureActive()
             File(temp,"bytes").writeText(File(temp,"audio").length().toString())
+            val result = File(temp,"audio").length()
             shared?.publish(temp,song,File(temp,"audio"))
             if (!temp.renameTo(destination)) {
                 shared?.delete(File(temp,"shared"))
                 throw IOException()
             }
+            if(kbps!=null) compressed(original,result)
         } finally { temp.deleteRecursively() }
     }
     suspend fun compress(song: Track, kbps: Int, skipped: (Skip) -> Unit) = withContext(Dispatchers.IO) {
@@ -188,11 +190,14 @@ internal class Offline(root: File, private val session: Session, context: androi
         val order = JSONObject(readText()).getJSONArray("order")
         return List(order.length()) { order.getString(it) }
     }
-    fun savedGroups() = descriptors().associate { file ->
-        file.nameWithoutExtension to runCatching {
-            val keys = file.keys()
-            keys.isNotEmpty() && keys.all { size(File(folder,it)) > 0 }
-        }.getOrDefault(false)
+    fun savedGroups(validated:List<Track>? = null):Map<String,Boolean> {
+        val available = validated?.mapTo(hashSetOf()) { entry(it).name }
+        return descriptors().associate { file ->
+            file.nameWithoutExtension to runCatching {
+                val keys = file.keys()
+                keys.isNotEmpty() && keys.all { available?.contains(it) ?: (size(File(folder,it)) > 0) }
+            }.getOrDefault(false)
+        }
     }
     fun removeGroup(key: String): List<Track> {
         val target = descriptors().single { it.nameWithoutExtension == key }

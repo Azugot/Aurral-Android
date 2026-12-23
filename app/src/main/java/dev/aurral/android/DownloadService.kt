@@ -95,7 +95,14 @@ internal class BackgroundDownloads(private val app: Aurral) {
             else tr("$saved de $total músicas baixadas","$saved of $total songs downloaded") +
                 if (failed > 0) tr(" · $failed falhas"," · $failed failed") else ""
         val open = Intent(app,MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        fun button(action:String,label:String):Notification.Action {
+            val intent = Intent(app,DownloadActionReceiver::class.java).setAction(action)
+            val pending = PendingIntent.getBroadcast(app,0,intent,PendingIntent.FLAG_IMMUTABLE)
+            return Notification.Action.Builder(null,label,pending).build()
+        }
         return Notification.Builder(app,CHANNEL)
+            .addAction(if(paused) button("resume",tr("Retomar","Resume")) else button("pause",tr("Pausar","Pause")))
+            .addAction(button("cancel",tr("Cancelar","Cancel")))
             .setSmallIcon(R.drawable.ic_download)
             .setContentTitle(if (paused) tr("Downloads pausados","Downloads paused") else "Aurral · Downloads")
             .setContentText(text)
@@ -157,5 +164,17 @@ class DownloadService : Service() {
     override fun onTimeout(startId: Int, fgsType: Int) {
         downloads.cancel()
         stopSelf()
+    }
+}
+
+class DownloadActionReceiver : android.content.BroadcastReceiver() {
+    override fun onReceive(context:android.content.Context,intent:Intent) {
+        val app = context.applicationContext as Aurral
+        if (!app.transfers.busy) return
+        when(intent.action) {
+            "pause" -> app.center.paused.value=true
+            "resume" -> app.center.paused.value=false
+            "cancel" -> app.transfers.cancel()
+        }
     }
 }

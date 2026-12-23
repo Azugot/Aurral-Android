@@ -61,6 +61,11 @@ The Android app in English with a sample library, captured from **0.20.0-dev**. 
 
 ### Listen and control playback
 
+- Tap the duration to switch between total and remaining time. On seekable songs over 20 seconds, **Fine seek** zooms the slider to a 20-second window around the current position. Release to seek and return to the full timeline.
+- The local player shows the active source and available codec, bitrate and sample rate. Open **⋮ → Sleep timer** to pause after 5–120 minutes or at the end of this track. The end-of-track option suspends the crossfade and is unavailable during Jumpy Shuffle.
+- **Up next** shows remaining queue time and an estimated finish time for uninterrupted playback. A lower bound indicates missing durations. Undo the most recent removal, clear or reorder while the queue is still unchanged.
+- Use **Pin** in a playlist to sort it first, and **Jump to current** to find the playing song in an album or playlist.
+
 - **Local Lounge** works on a shared Wi-Fi network or hotspot, even without internet, after signing in. Open **Devices → Local Lounge · Wi-Fi**, or open **Devices** while offline. Create a room or tap a nearby room to join. Anyone on that network with the app can see the current track and cover and join, so use a trusted network. If rooms do not appear, refresh and check that the network allows devices to communicate.
   - The host chooses whether everyone hears audio or only the host does, controls playback, and can restrict additions or remove guests.
   - Turn on **Share offline library** in the room menu to let participants browse and queue music from your device for this session. Turn it off to stop new requests. Music already added stays in the queue.
@@ -87,6 +92,8 @@ The Android app in English with a sample library, captured from **0.20.0-dev**. 
 
 In **More → Settings → Mixing**, turn on **Local mixing** and choose a crossfade of 0–12 seconds or enable **Automix**. Mixing is off by default. The first activation uses four seconds. The expanded player’s **⋮** menu and fullscreen settings share this switch. Turning it off keeps your saved transitions. Tracks from the same album keep their original transition by default. Automix uses a four-second fade when it cannot estimate the tempo. Enable **Analyze downloads while charging** to prepare waveforms in the background.
 
+In **Library → Offline**, the **Mixing** chip beside the sort control toggles local mixing. Open a downloaded playlist or album with at least two playable tracks and tap **Enable mixing** or **Mix**. Offline collections keep their own transition settings on this device.
+
 Open a playlist and tap **Mix → Edit transition** between two songs. Compare **Original** with **Mix** in the loop preview, adjust the fade handles, bass or filters, then tap **Save**. Start playback from that playlist in order. The saved transition overrides the defaults for that song pair. **Use default** removes the override.
 
 Waveforms and tempo estimates require compatible local or cached audio. Bar lengths assume 4/4. Beat matching limits speed changes to ±5%. Test with two downloads first. Remote playback, Lounge sessions, repeat-one and Jumpy Shuffle skip the crossfade.
@@ -101,6 +108,8 @@ Use **×2**, **×4** or **×8** and the position slider to inspect both waveform
 - **Artwork cache** stores small and large images separately for each account so previously loaded art can appear offline. Android can reclaim cached files when storage is low.
 
 ## Settings and streaming
+
+Search Settings by category or keyword. Under **Quality of life**, choose the Radio, Lyrics and Devices shortcuts, hide the source badge, adjust lyric timing by up to three seconds in either direction, or set minimum spacing for repeated songs and artists. Normal shuffle relaxes spacing when the queue runs out of alternatives. Jumpy Shuffle stays unrestricted.
 
 - **Catalog albums and EPs** have a **View tracks** action. Request a single track from the list or use **Request** on the release for the entire album.
 
@@ -117,6 +126,10 @@ Open **More → Settings** to manage appearance, streaming quality, offline list
 - **Backup and restore** lets you export selected preferences, Discover layout, the saved playback queue and local file references as JSON. Store it privately. It contains listening and file metadata. Audio, credentials and Android folder permissions are excluded. Sign in with the same server address and username, restore the file, select your music folder again and restart the app. Only unique filename and byte-size matches are linked automatically.
 
 ## Offline listening
+
+The app reuses its offline index while browsing and searching. With automatic offline mode enabled, a slow server check lets you browse downloads while the connection is being verified. Refresh the library after moving files outside Aurral.
+
+**Download manager** shows transfer speed, estimated time left once a song finishes, active downloads, active and waiting conversions, and the before/after size of compressed downloads. Allow notifications for **Pause**, **Resume** and **Cancel**. An encoder already running may finish before pausing. In **Settings → Offline listening**, set automatic retries for temporary network failures (default 2, range 0–5). On Android 10 and newer, thermal protection limits new conversions to one at a time when Android reports moderate heat or higher.
 
 ### Keep a playlist downloaded
 

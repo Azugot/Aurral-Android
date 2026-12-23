@@ -116,7 +116,15 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
     fun leaveDownloads() { if (screen.group >= 0) model.chooseGroup(-1) else if (disconnected) model.toggleCached() else model.filter("tracks",false) }
     BackHandler(offline) { leaveDownloads() }
     val app = context.applicationContext as Aurral
-    val canMix = !route.selected && !localJam && app.mixing.active
+    val localMix = !route.selected && !localJam && app.mixing.local
+    val canMix = localMix && app.mixing.enabled
+    val mixList = screen.mix ?: collection?.let { MusicList("offline-"+it.key,it.title,false,it.tracks.size,false,true) }
+    val pins = remember(session) { context.getSharedPreferences("pins-"+session.ownerKey,0) }
+    var pinned by remember(session) { mutableStateOf(pins.getStringSet("lists",emptySet()).orEmpty()) }
+    fun togglePin(key:String) {
+        pinned = if(key in pinned) pinned-key else pinned+key
+        pins.edit().putStringSet("lists",pinned).apply()
+    }
     fun showJamHint() {
         scope.launch { notices.showSnackbar(tr("Use Adicionar músicas no Lounge.", "Use Add songs in the Lounge.")) }
     }
@@ -127,13 +135,14 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
         else if (app.lounge.guest.active) app.lounge.guest.submit(listOf(tracks[index]))
         else if (route.selected) route.queue(session,tracks,index,"play_queue",randomPlay)
         else player?.run {
-            shuffleModeEnabled = randomPlay
-            val list = screen.mix?.takeIf { tracks === screen.tracks }
+            shuffleModeEnabled = false
+            val list = mixList
             val keys = if (list == null) emptyList() else tracks.zipWithNext { a,b -> mixKey(session,list,a,b) }
             setMediaItems(tracks.mapIndexed { i, track ->
                 val item = track.media(session.url)
                 if (list == null) item else item.withTransition(keys.getOrNull(i),keys.getOrNull(i-1))
             }, index, 0L)
+            shuffleModeEnabled = randomPlay
             prepare()
             play()
         }
@@ -375,13 +384,15 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
                     }
                 }
                 else if (offline && screen.group < 0) states.SaveableStateProvider("downloads") {
-                    Downloads(screen,model,{ focus.clearFocus(); model.chooseGroup(it) },playTracks,{ removeCopy = it },enqueue,{ chosen = it })
+                    Downloads(screen,model,pinned,localMix,{ focus.clearFocus(); model.chooseGroup(it) },playTracks,{ removeCopy = it },enqueue,{ chosen = it })
                 }
                 else {
                     val slot = screen.mix?.let { "mix" } ?: screen.parent?.let { if (it.artist) "artist" else "album" } ?: screen.tab.name
                     states.SaveableStateProvider(slot) {
                         key(screen.kind, screen.favorites, screen.query, screen.parent?.id, screen.mix?.id, discoverMode) {
-                            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 14.dp)) {
+                            val scroll = rememberLazyListState()
+                            val jump = visibleTracks.indexOfFirst { screen.tracks.getOrNull(it)?.key == current && current != null }
+                            LazyColumn(Modifier.fillMaxSize(), state=scroll, contentPadding = PaddingValues(bottom = 14.dp)) {
                                 val searching = root && screen.tab == Tab.SEARCH
                                 if (discovering) discoveryRows(screen, model, discoverMode,layout) { discoverMode=4 }
                                 screen.parent?.let { parent ->
@@ -411,7 +422,7 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
                                 }
                                 if (screen.kind == "lists") {
                                     if (screen.mix == null) {
-                                        items(screen.lists, key = { "list:${it.flow}:${it.id}" }) {
+                                        items(screen.lists.sortedByDescending { digest("list:"+it.id) in pinned }, key = { "list:${it.flow}:${it.id}" }) {
                                             PlaylistRow(it) { focus.clearFocus(); model.openList(it) }
                                         }
                                     } else if (!screen.busy && screen.error == null) {
@@ -462,6 +473,24 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
                                             }
                                         }
                                         if (screen.tracks.isEmpty() && screen.entries.isEmpty()) Text(tr("Nenhum resultado.", "No results."))
+                                    }
+                                }
+                                if (collection!=null || screen.mix!=null || screen.parent?.artist==false) item(key="jumpControls") {
+                                    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal=12.dp)) {
+                                        if (collection!=null && localMix && screen.tracks.size>1) TextButton({
+                                            app.mixing.enable(true)
+                                            mixEditor=true
+                                        }) { Text(if(canMix) tr("Mixar","Mix") else tr("Ativar mixagem","Enable mixing")) }
+                                        val pinKey = screen.mix?.let { digest("list:"+it.id) }
+                                            ?: collection?.takeIf { it.type=="Playlist" }?.key
+                                        if (pinKey!=null) TextButton({ togglePin(pinKey) }) {
+                                            Text(if (pinKey in pinned) tr("Desafixar","Unpin") else tr("Fixar","Pin"))
+                                        }
+                                        if (jump>=0) TextButton({
+                                            scroll.layoutInfo.visibleItemsInfo.firstOrNull { it.key=="jumpControls" }?.let { header ->
+                                                scope.launch { scroll.animateScrollToItem(header.index+1+jump) }
+                                            }
+                                        }) { Text(tr("Ir à faixa atual","Jump to current")) }
                                     }
                                 }
                                 if (searching && screen.tracks.isNotEmpty()) heading(tr("Disponíveis para ouvir", "Available to play"))
@@ -566,8 +595,8 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
             ActionDivider()
             Action(R.drawable.ic_tune, tr("Configurações","Settings"), true) { more = false; settingsOpen = true }
         }
-        if (canMix && mixEditor && screen.mix != null && screen.tracks.size > 1) {
-            PlaylistMixer(session, screen.mix, screen.tracks, player, { mixEditor = false }) { ordered ->
+        if (canMix && mixEditor && mixList != null && screen.tracks.size > 1) {
+            PlaylistMixer(session, mixList, screen.tracks, player, { mixEditor = false }) { ordered ->
                 mixEditor = false
                 playTracks(ordered, 0)
             }

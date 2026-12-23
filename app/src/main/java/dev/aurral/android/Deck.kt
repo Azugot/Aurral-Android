@@ -61,7 +61,8 @@ internal fun Deck(song: Track, playing: Boolean, position: Long, duration: Long,
     var lyricsOnly by rememberSaveable { mutableStateOf(false) }
     var retry by remember(song.key) { mutableIntStateOf(0) }
     val lines = verses(song,duration,retry)
-    val index = lines?.lineAt(position) ?: -1
+    val lyricShift = app.streaming.getInt("lyricShift",0)
+    val index = lines?.lineAt(position+lyricShift) ?: -1
     val current = lines?.getOrNull(index)?.value.orEmpty()
     val cover = if (song.albumId > 0) albumImage(song.albumId,720) else song.cover
     var lastTouch by remember { mutableLongStateOf(0L) }
@@ -121,7 +122,7 @@ internal fun Deck(song: Track, playing: Boolean, position: Long, duration: Long,
                             Text(song.title,Modifier.weight(1f),maxLines=1,overflow=TextOverflow.Ellipsis)
                             IconButton({lyricsOnly=false}) { Icon(Icons.Default.Close,tr("Fechar","Close")) }
                         }
-                        Box(Modifier.weight(1f)) { LiveLyrics(lines,index,false,seekable,{retry++},seek) }
+                        Box(Modifier.weight(1f)) { LiveLyrics(lines,index,false,seekable,{retry++}) { seek((it-lyricShift).coerceAtLeast(0L)) } }
                         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.Center) {
                             IconButton({action("toggle_play_pause")},enabled=enabled) { PlaybackIcon(playing,Modifier.size(30.dp),buffering=buffering) }
                         }
@@ -176,13 +177,19 @@ internal fun Deck(song: Track, playing: Boolean, position: Long, duration: Long,
                                     }.basicMarquee(iterations=Int.MAX_VALUE), maxLines=1,softWrap=false,color=tint,fontSize=15.sp)
 
                             }
+                            if (device==null && streamSwitch("badges")) {
+                                val badge by produceState("",song.key) {
+                                    while(true) { value=app.playbackSource.details(); kotlinx.coroutines.delay(1500) }
+                                }
+                                if(badge.isNotEmpty()) Text(badge,fontSize=11.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
+                            }
                             if (device != null) Text(tr("Controlando ", "Controlling ")+device,Modifier.clickable(onClick=devices),
                                 color=if (colors.surface.luminance()<.45f) Color(0xFFB6EC94) else Color(0xFF205D22),
                                 fontSize=13.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
                         }
                     }
                     val lyrics = @Composable {
-                        key(song.key) { LiveLyrics(lines,index,compact,seekable,{ retry++ },seek) }
+                        key(song.key) { LiveLyrics(lines,index,compact,seekable,{ retry++ }) { seek((it-lyricShift).coerceAtLeast(0L)) } }
                     }
                     val controls = @Composable {
                         Row(Modifier.fillMaxWidth().padding(vertical=4.dp),verticalAlignment=Alignment.CenterVertically,
@@ -207,12 +214,27 @@ internal fun Deck(song: Track, playing: Boolean, position: Long, duration: Long,
                     }
                     val progress = @Composable {
                         var drag by remember(song.key) { mutableStateOf<Float?>(null) }
-                        val ratio = if (duration > 0) (position.toFloat()/duration).coerceIn(0f,1f) else 0f
+                        var zoom by remember(song.key,duration) { mutableStateOf<Long?>(null) }
+                        val start = zoom ?: 0L
+                        val span = if (zoom==null) duration else 20_000L
+                        val ratio = if (span>0) ((position-start).toFloat()/span).coerceIn(0f,1f) else 0f
+                        val target = drag?.let { start+(it*span).toLong() } ?: position
                         PlaybackSlider(drag ?: ratio,{drag=it},Modifier.semantics { contentDescription=tr("Posição da música", "Track position") },
-                            enabled=seekable && duration>0 && enabled,onValueChangeFinished={drag?.let { seek((it*duration).toLong()) }; drag=null})
+                            enabled=seekable && duration>0 && enabled,onValueChangeFinished={drag?.let { seek(start+(it*span).toLong()) }; drag=null; zoom=null})
                         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
-                            SmallText(timeLabel(drag?.let { (it*duration).toLong() } ?: position))
-                            SmallText(if(duration>0) timeLabel(duration) else "—")
+                            SmallText(timeLabel(target))
+                            if (duration>20_000 && seekable && enabled) Box(Modifier.clickable {
+                                zoom = if(zoom==null) (position-10_000).coerceIn(0L,duration-20_000) else null
+                            }.padding(horizontal=14.dp)) {
+                                SmallText(if(zoom==null) tr("Precisão","Fine seek") else "±10 s · ×")
+                            }
+                            var remaining by remember { mutableStateOf(app.streaming.getBoolean("remaining",false)) }
+                            Box(Modifier.clickable {
+                                remaining=!remaining
+                                app.streaming.edit().putBoolean("remaining",remaining).apply()
+                            }) {
+                                SmallText(if(duration<=0) "—" else if(remaining) "−"+timeLabel((duration-(target)).coerceAtLeast(0)) else timeLabel(duration))
+                            }
                         }
                     }
                     Column(Modifier.safeDrawingPadding().padding(horizontal=18.dp),horizontalAlignment=Alignment.CenterHorizontally) {
@@ -274,11 +296,11 @@ internal fun Deck(song: Track, playing: Boolean, position: Long, duration: Long,
                                 controls()
                                 volume()
                                 Row(Modifier.fillMaxWidth().playerSwipe(up={showQueue=true},down=::back),horizontalArrangement=Arrangement.SpaceEvenly,verticalAlignment=Alignment.CenterVertically) {
-                                    TextButton({ radio(); showQueue=true },enabled=enabled) {
+                                    if(streamSwitch("radioShortcut")) TextButton({ radio(); showQueue=true },enabled=enabled) {
                                         Icon(painterResource(R.drawable.ic_radio),null); Text(tr(" Rádio", " Radio"),maxLines=1,overflow=TextOverflow.Ellipsis)
                                     }
-                                    IconButton({ lyricsOnly=true }) { Icon(painterResource(R.drawable.ic_microphone),tr("Letra em tela cheia","Full-screen lyrics")) }
-                                    IconButton(devices) { Icon(painterResource(R.drawable.ic_devices),tr("Dispositivos", "Devices"),tint=accent) }
+                                    if(streamSwitch("lyricsShortcut")) IconButton({ lyricsOnly=true }) { Icon(painterResource(R.drawable.ic_microphone),tr("Letra em tela cheia","Full-screen lyrics")) }
+                                    if(streamSwitch("devicesShortcut")) IconButton(devices) { Icon(painterResource(R.drawable.ic_devices),tr("Dispositivos", "Devices"),tint=accent) }
                                     IconButton({showQueue=true}) { Icon(painterResource(R.drawable.ic_queue),tr("Fila", "Queue"),tint=accent) }
                                 }
                             }
@@ -299,7 +321,7 @@ internal fun Deck(song: Track, playing: Boolean, position: Long, duration: Long,
                         Spacer(Modifier.fillMaxSize().background(Color.Black.copy(.56f)).clickable { options=false })
                         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color(0xFF201B22),RoundedCornerShape(topStart=18.dp,topEnd=18.dp))
                             .navigationBarsPadding().verticalScroll(rememberScrollState()).padding(10.dp)) {
-                            if (localPlayback) MixingSwitch(app)
+                            if (localPlayback) { MixingSwitch(app); SleepPicker(app) }
                             TextButton({ options=false; ambient=true },Modifier.fillMaxWidth()) {
                                 Text(tr("Tela sempre ativa","Always-on display"))
                             }

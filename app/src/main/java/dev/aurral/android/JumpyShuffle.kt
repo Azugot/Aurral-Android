@@ -7,7 +7,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 
 @androidx.annotation.OptIn(UnstableApi::class)
-internal class JumpyShuffle(app: Aurral, private val draw: (Int) -> Int = { kotlin.random.Random.nextInt(it) }) : Player.Listener {
+internal class JumpyShuffle(private val app: Aurral, private val draw: (Int) -> Int = { kotlin.random.Random.nextInt(it) }) : Player.Listener {
     private val preferences = app.getSharedPreferences("playback",0)
     private var player: ExoPlayer? = null
     private var taps = 0
@@ -40,6 +40,7 @@ internal class JumpyShuffle(app: Aurral, private val draw: (Int) -> Int = { kotl
                 taps = 0
                 audio.shuffleModeEnabled = false
                 audio.repeatMode = Player.REPEAT_MODE_ALL
+                if(app.sleep.minutes == -1) app.sleep.set(0)
                 active = true
                 audio.pauseAtEndOfMediaItems = true
                 return

@@ -150,7 +150,7 @@ internal class Mixer(private val app: Aurral, private val main: ExoPlayer, priva
     }
 
     fun manualNext(): Boolean {
-        if (!app.mixing.active || !prefs.getBoolean("manual",false) || !main.isPlaying || main.nextMediaItemIndex < 0 ||
+        if (app.sleep.minutes == -1 || !app.mixing.active || !prefs.getBoolean("manual",false) || !main.isPlaying || main.nextMediaItemIndex < 0 ||
             app.jumpy.active || app.lounge.guest.active || app.lounge.room != null ||
             main.repeatMode == Player.REPEAT_MODE_ONE || main.playbackParameters.speed != 1f ||
             main.duration <= 0 || started || manualDeadline != 0L) return false
@@ -164,6 +164,7 @@ internal class Mixer(private val app: Aurral, private val main: ExoPlayer, priva
     }
 
     private fun update() {
+        if (preview==null && app.sleep.minutes == -1) { if(deck!=null) reset(); return }
         if (!app.mixing.active) return
         if (manualDeadline != 0L && !started && (SystemClock.elapsedRealtime() >= manualDeadline || deck?.playerError != null)) {
             reset()

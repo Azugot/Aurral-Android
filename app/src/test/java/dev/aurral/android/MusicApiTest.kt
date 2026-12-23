@@ -280,6 +280,8 @@ class MusicApiTest {
             files.keepSingle(single)
             val restored = Offline(root,session)
             assertEquals(2,restored.savedGroups().count { it.value })
+            assertEquals(restored.savedGroups(),restored.savedGroups(listOf(song,shared,single)))
+            assertEquals(false,restored.savedGroups(listOf(song,single)).getValue(digest("list:p")))
             assertEquals(listOf(song),restored.removeGroup(digest("album:2")))
             assertEquals(listOf(shared,shared),restored.collections(restored.list().map { it.first }).single().second)
             assertEquals(listOf(shared),restored.removeGroup(digest("list:p")))

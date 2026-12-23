@@ -125,14 +125,21 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
     private var batch: Job? = null
     private val storageBusy get() = app.transfers.recovering || indexing?.isActive == true || batch?.isActive == true || app.playlistSync.busy
     val saved = MutableStateFlow<Map<String,Boolean>>(emptyMap())
+    private var offlineIndex: Screen? = null
+    private var validated: Pair<Session,List<Pair<Track,Long>>>? = null
     private suspend fun updateGroups(session: Session) {
-        val (known,index) = withContext(Dispatchers.IO) {
+        offlineIndex = null
+        val (known,index,entries) = withContext(Dispatchers.IO) {
             val files = Offline(app.noBackupFilesDir,session,app)
-            files.savedGroups() to files.index(files.list().map { it.first })
+            val entries = files.list()
+            val valid = entries.map { it.first }
+            Triple(files.savedGroups(valid),files.index(valid),entries)
         }
         if (app.session === session) {
             saved.value = known
             app.downloaded.value = index
+            validated = session to entries
+            offlineIndex = null
         }
     }
     internal val center = app.center
@@ -226,6 +233,8 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
         super.onCleared()
     }
     private fun clearNavigation() {
+        offlineIndex = null
+        validated = null
         indexing?.cancel()
         probe?.cancel()
         batch?.cancel()
@@ -291,15 +300,34 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
                             progress.value = tr("Movendo músicas","Moving music")+" · $i/$total"
                         }
                         updateGroups(session)
+                        val current = state.value
+                        if (current.kind=="offline" && !current.busy && current.tracks.any { it.key !in app.downloaded.value })
+                            refresh(current)
                     } catch (e: CancellationException) { throw e }
                     catch (_: Exception) {
                         notices.trySend(tr("Não foi possível atualizar todos os arquivos.", "Some files could not be updated."))
                     } finally { progress.value = "" }
                 }
-                setOffline(!reachable(session) && app.streaming.getBoolean("autoOffline",true))
+                val automatic = app.streaming.getBoolean("autoOffline",true)
+                val online = coroutineScope {
+                    val check = async { reachable(session) }
+                    // A server timeout must not block access to a saved library.
+                    if (!automatic) return@coroutineScope check.await()
+                    kotlinx.coroutines.withTimeoutOrNull(700) { check.await() } ?: run {
+                        setOffline(true)
+                        state.value = Screen(session=session,kind="offline",busy=true)
+                        load()
+                        check.await().also { connected ->
+                            if (connected) state.value = Screen(session=session,kind="overview",busy=true)
+                        }
+                    }
+                }
+                setOffline(!online && automatic)
                 if (disconnected.value) {
-                    state.value = Screen(session = session, kind = "offline")
-                    load()
+                    if (state.value.kind!="offline") {
+                        state.value = Screen(session = session, kind = "offline",busy=true)
+                        load()
+                    }
                     if (!app.api.blocked) notices.send(tr("Servidor indisponível. Mostrando músicas offline.", "Server unavailable. Showing offline music."))
                     return@perform
                 }
@@ -400,7 +428,7 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
 
     private fun show(screen: Screen, typing: Boolean = false) {
         perform(screen) {
-            if (typing && screen.query.isNotBlank()) delay(300)
+            if (typing && screen.kind != "offline" && screen.query.isNotBlank()) delay(300)
             load()
         }
     }
@@ -487,8 +515,22 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
         history.removeLastOrNull()?.let(::restore)
     }
 
-    fun refresh(screen: Screen = state.value) = show(fresh(screen.tab).copy(
+    fun refresh(screen: Screen = state.value) {
+        if (screen.kind=="offline" && screen.session!=null && offlineIndex!=null && !storageBusy) {
+            indexing = viewModelScope.launch {
+                try {
+                    updateGroups(screen.session)
+                    if (state.value===screen) show(screen)
+                } catch (e: IOException) {
+                    notices.trySend(tr("Erro ao verificar arquivos.","Could not check files."))
+                }
+            }
+            return
+        }
+        offlineIndex = null
+        show(fresh(screen.tab).copy(
         availability=screen.availability, includeEmpty=screen.includeEmpty, parent = screen.parent, mix = screen.mix, genre = screen.genre, sort = screen.sort, group = screen.group, kind = screen.kind, query = screen.query, favorites = screen.favorites))
+    }
 
     fun availability(value: Availability) = show(fresh(Tab.SEARCH).copy(query=state.value.query,availability=value))
 
@@ -537,18 +579,25 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
             return
         }
         if (current.kind == "offline") {
-            val (entries, groups, dates) = withContext(Dispatchers.IO) {
-                val files = Offline(app.noBackupFilesDir,session,app)
-                val all = files.list().map { (song,size) -> app.listening.display(session,song) to size }
-                val songs = all.map { it.first }
-                Triple(all,files.cachedGroups(songs,current.includeEmpty),files.savedDates(songs))
+            val valid = validated?.takeIf { it.first === session }?.second
+            val index = offlineIndex?.takeIf { it.session === session && it.includeEmpty == current.includeEmpty }
+                ?: withContext(Dispatchers.IO) {
+                    // Read the saved descriptors. Background repair and playback check the actual content URIs.
+                    val files = Offline(app.noBackupFilesDir,session)
+                    val all = valid ?: files.list()
+                    val songs = all.map { app.listening.display(session,it.first) }
+                    Screen(session=session,tracks=songs,groups=files.cachedGroups(songs,current.includeEmpty),
+                        savedDates=files.savedDates(songs),bytes=all.sumOf { it.second },includeEmpty=current.includeEmpty)
+                }.also { if(valid===validated?.second) offlineIndex = it }
+            val group = current.group.takeIf { it in index.groups.indices } ?: -1
+            val selected = index.groups.getOrNull(group)
+            val songs = selected?.tracks ?: index.tracks
+            val matches = if (current.query.isBlank()) songs else withContext(Dispatchers.Default) {
+                val query = MusicQuery(current.query)
+                songs.filter { query.matches(it) }
             }
-            val group = current.group.takeIf { it in groups.indices } ?: -1
-            val query = MusicQuery(current.query)
-            val matches = (groups.getOrNull(group)?.tracks ?: entries.map { it.first }).filter {
-                query.matches(it)
-            }
-            state.value = current.copy(busy = false, tracks = matches, groups = groups, group = group, entries=groups.getOrNull(group)?.entries.orEmpty(), savedDates = dates, bytes = entries.sumOf { it.second })
+            state.value = current.copy(busy=false,tracks=matches,groups=index.groups,group=group,
+                entries=selected?.entries.orEmpty(),savedDates=index.savedDates,bytes=index.bytes)
             return
         }
         if (current.kind == "overview") {
@@ -722,6 +771,7 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
     }
 
     internal fun reflectFavorite(key:String,add:Boolean) {
+            offlineIndex = null
             favoriteChanges.value += key to add
             // Requery saved views when returning to them, especially filtered favorites.
             tabs.remove(Tab.LIBRARY)
@@ -867,7 +917,7 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
                 progress.value = tr("Compactando","Compressing")+" · 0/${songs.size}"
                 pipeline.run(songs.map { it.first }) { song ->
                     var reason: Skip? = null
-                    val bytes = try { files.compress(song,kbps) { reason = it } }
+                    val bytes = try { center.encode(app) { files.compress(song,kbps) { reason = it } } }
                     catch(e:CancellationException) { throw e }
                     catch(_:Exception) { reason = Skip.CHECK; 0L }
                     // Merge each worker's result on the main dispatcher.

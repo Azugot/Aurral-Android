@@ -47,6 +47,7 @@ class PlaybackService : MediaSessionService() {
         val processor = MixProcessor()
         val player = app.audioPlayer(processor)
         mixer = Mixer(app, player, processor)
+        app.sleep.attach(player)
         app.playbackSource.attach(player)
         app.radio = RadioEngine(app,player)
         app.filters.attach(player)
@@ -63,6 +64,7 @@ class PlaybackService : MediaSessionService() {
         (application as Aurral).playbackSource.attach(null)
         (application as Aurral).filters.attach(null)
         (application as Aurral).jumpy.detach()
+        (application as Aurral).sleep.attach(null)
         mixer?.close()
         journal?.close()
         artwork?.close()
@@ -115,7 +117,7 @@ fun Aurral.audioSources(): DataSource.Factory = DataSource.Factory {
             ?: app.indexedAudio(uri)?.takeIf { it.length() > 0 }
         if (selectedLocal == null && local == null) cached = app.ahead.lookup(session,uri)
         if (cached != null) {
-            app.playbackSource.record(uri,true,true)
+            app.playbackSource.record(uri,true,true,preloaded=true)
             return@ResolvingDataSource spec.withUri(android.net.Uri.fromFile(cached!!))
         }
         val path = runCatching { local?.mediaUri() }.getOrNull()
@@ -147,7 +149,8 @@ internal fun Aurral.audioPlayer(processor: MixProcessor? = null): ExoPlayer {
                         val order = (0 until mediaItemCount).filter { it != current }.shuffled().toMutableList()
                         if (current in 0 until mediaItemCount) order.add(0,current)
                         setShuffleOrder(androidx.media3.exoplayer.source.ShuffleOrder.DefaultShuffleOrder(
-                            order.toIntArray(), kotlin.random.Random.nextLong()
+                            spacedShuffle((0 until mediaItemCount).map { getMediaItemAt(it).song() },order,
+                                streaming.getInt("artistGap",0),streaming.getInt("songGap",0)).toIntArray(), kotlin.random.Random.nextLong()
                         ))
                     }
                 }

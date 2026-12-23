@@ -308,6 +308,7 @@ class BrowseUiTest {
             ui.onNodeWithText("Seek test").performClick()
             waitText("Tocando agora")
             val slider = ui.onNodeWithContentDescription("Posição da música")
+            ui.waitUntil(10_000) { ui.onAllNodes(hasContentDescription("Posição da música") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
             slider.assertIsEnabled().performTouchInput { click(center) }
             ui.runOnIdle { Assert.assertTrue(player.currentPosition in 470L..530L) }
             slider.performTouchInput { swipe(center,centerRight) }
@@ -333,6 +334,8 @@ class BrowseUiTest {
         ui.onNodeWithText("Entrar em uma Jam").assertDoesNotExist()
         ui.onNodeWithContentDescription("Remover da fila").performClick()
         ui.runOnIdle { assertEquals(1, player.mediaItemCount) }
+        ui.onNodeWithText("Desfazer").performClick()
+        ui.runOnIdle { assertEquals("Fim",player.getMediaItemAt(1).song().title) }
     }
 
     @Test fun fetchesCoversBeforeOpeningPlaylist() {
@@ -1071,6 +1074,13 @@ class BrowseUiTest {
         ui.onNodeWithContentDescription("Disponível neste aparelho").assertIsDisplayed()
         ui.onNodeWithText("Offline").assertIsDisplayed().performClick()
         waitText("Downloads")
+        val app = RuntimeEnvironment.getApplication() as Aurral
+        val wasEnabled = app.mixing.enabled
+        ui.onNodeWithText("Mixagem").performClick()
+        ui.runOnIdle {
+            assertEquals(!wasEnabled,app.mixing.enabled)
+            app.mixing.enable(wasEnabled)
+        }
         ui.onNodeWithContentDescription("Exibir lista").performClick()
         ui.onNodeWithText("Playlists").performClick()
         waitText("Nenhum resultado neste filtro.")

@@ -126,6 +126,29 @@ internal fun AppSettings(session: Session, disconnected: Boolean, receive: Boole
                         verticalArrangement = Arrangement.spacedBy(14.dp)) {
                         when (page) {
                             Category.HOME -> {
+                                var search by remember { mutableStateOf("") }
+                                OutlinedTextField(search,{search=it},Modifier.fillMaxWidth(),singleLine=true,
+                                    placeholder={Text(tr("Buscar configurações","Search settings"))})
+                                val query = musicKey(search)
+                                fun matches(keywords:String) = query.split(" ").all { it in musicKey(keywords) }
+                                if (query.isNotBlank()) {
+                                    Category.entries.filter { it!=Category.HOME }.forEach { category ->
+                                        val words = when(category) {
+                                            Category.QOL -> "shuffle jumpy nocapella nostrumental swipe deslizar lyrics letras offset atraso atalhos badges shortcuts artist artista intervalo"
+                                            Category.OFFLINE -> "downloads playlists storage compression retries thermal sync armazenamento compressão tentativas temperatura"
+                                            Category.STREAM -> "wifi wi-fi mobile dados preload carregar qualidade local"
+                                            Category.MIX -> "crossfade automix transições"
+                                            Category.SERVER -> "offline conexão connection reconnect"
+                                            Category.BACKUP -> "export import fila queue"
+                                            Category.ACCOUNT -> "login logout sair"
+                                            Category.ABOUT -> "github update atualizações"
+                                            Category.HOME -> ""
+                                        }
+                                        if(matches(categoryTitle(category)+" "+words)) TextButton({page=category}) { Text(categoryTitle(category)) }
+                                    }
+                                    if(matches("theme cores tema aparência personalização appearance player")) TextButton(appearance) {Text(tr("Personalização","Appearance"))}
+                                    if(matches("language idioma")) LanguagePicker()
+                                } else {
                                 SettingsGroup(tr("Reprodução","Playback")) {
                                     CategoryRow(R.drawable.ic_tune, categoryTitle(Category.MIX),
                                         "Crossfade · Automix") { page = Category.MIX }
@@ -153,6 +176,7 @@ internal fun AppSettings(session: Session, disconnected: Boolean, receive: Boole
 
 
                             }
+                            }
                             Category.MIX -> MixingSettings()
                             Category.QOL -> {
                                 streamSwitch("swipeQueue",true,tr("Deslizar para a direita · Adicionar à fila","Swipe right · Add to queue"))
@@ -175,6 +199,16 @@ internal fun AppSettings(session: Session, disconnected: Boolean, receive: Boole
                                 Text(tr("Na fila deste aparelho, troca versões identificadas no título pela original do mesmo artista. Sem original, remove a versão só da fila. Offline, busca apenas nos downloads.",
                                     "Replaces labeled versions in this device’s queue with the original by the same artist. If missing, removes the version from the queue only. Offline, only downloads are searched."),
                                     Modifier.padding(horizontal=16.dp))
+                                val app = context.applicationContext as Aurral
+                                HorizontalDivider(Modifier.padding(vertical=12.dp))
+                                Text(tr("Intervalo no aleatório em faixas · quando possível","Shuffle spacing in tracks · when possible"))
+                                NumberSetting(app,"artistGap",tr("Mesmo artista","Same artist"),0..10)
+                                NumberSetting(app,"songGap",tr("Mesma música","Same song"),0..30)
+                                NumberSetting(app,"lyricShift",tr("Adiantar letras","Advance lyrics"),-3000..3000,unit=" ms",step=100)
+                                streamSwitch("badges",true,tr("Origem e qualidade","Source and quality"))
+                                streamSwitch("radioShortcut",true,tr("Atalho de rádio","Radio shortcut"))
+                                streamSwitch("lyricsShortcut",true,tr("Atalho de letras","Lyrics shortcut"))
+                                streamSwitch("devicesShortcut",true,tr("Atalho de dispositivos","Devices shortcut"))
                             }
                             Category.STREAM -> {
                                 val prefs = context.getSharedPreferences("streaming",0)

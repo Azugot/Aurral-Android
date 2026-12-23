@@ -21,7 +21,8 @@ import org.json.JSONObject
 // contain credentials and device-specific URI grants and must never be exported.
 private val storesToCopy = mapOf(
     "appearance" to setOf("dark","english","style","minimal","visualizer","alphabetical","grid","shelves","sort","oled","syncColor","accent","base"),
-    "streaming" to setOf("autoOffline","miniPrevious","miniNext","swipeQueue","swipeNext","ahead","aheadMobile","localFirst","wifi","mobile","offline"),
+    "streaming" to setOf("thermal","retries","remaining","artistGap","songGap","lyricShift","badges",
+        "radioShortcut","lyricsShortcut","devicesShortcut","autoOffline","miniPrevious","miniNext","swipeQueue","swipeNext","ahead","aheadMobile","localFirst","wifi","mobile","offline"),
     "playback" to setOf("allowJumpy","nocapella","nostrumental","autoplay"),
     "storage" to setOf("parallelDownloads","downloadLimit","encoderLimit","parallel","waiting","compact","kbps","syncMobile","syncReserve","syncHours"),
     "updates" to setOf("automatic","autoInstall"),
@@ -36,6 +37,10 @@ private fun validSetting(key: String, value: Any): Boolean = when (key) {
         names.distinct().size == entries.size && names.all { it in defaultRails }
     }
     "style" -> value is String && PlayerStyle.entries.any { it.name == value }
+    "artistGap" -> value is Int && value in 0..10
+    "songGap" -> value is Int && value in 0..30
+    "lyricShift" -> value is Int && value in -3000..3000
+    "retries" -> value is Int && value in 0..5
     "ahead" -> value is Int && value in 0..8
     "wifi","mobile" -> value is Int && value in streamRates
     "kbps" -> value is Int && value in downloadRates

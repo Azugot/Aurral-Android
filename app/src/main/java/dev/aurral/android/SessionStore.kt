@@ -23,6 +23,7 @@ class Aurral : Application() {
     internal val jumpy by lazy { JumpyShuffle(this) }
     internal val updates by lazy { Updates(this) }
     internal val streaming by lazy { getSharedPreferences("streaming",0) }
+    internal val sleep by lazy { SleepTimer() }
     internal val playbackSource = PlaybackSource(this)
     val api = AurralApi()
     internal val ahead by lazy { LookAhead(this) }

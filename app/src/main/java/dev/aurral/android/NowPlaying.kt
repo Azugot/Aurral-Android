@@ -164,26 +164,59 @@ private fun Next(player: Player, state: Transport) {
 }
 
 @Composable
-private fun Queue(player: Player, state: Transport, revision: Int, modifier: Modifier) {
+private fun Queue(controller: Player, state: Transport, revision: Int, modifier: Modifier) {
+    val source = (androidx.compose.ui.platform.LocalContext.current.applicationContext as Aurral).playbackSource
+    val player = source.queuePlayer(controller)
     val upcoming = remember(state,revision) {
         val order = player.playbackIndices()
         order.drop(order.indexOf(state.index)+1).map { it to player.getMediaItemAt(it) }
+    }
+    var undo by remember(player,player.currentMediaItem) { mutableStateOf<(() -> Unit)?>(null) }
+    fun offerUndo(reverse: () -> Unit) {
+        fun snapshot() = player.playbackIndices().map { it to player.getMediaItemAt(it) }
+        val expected = snapshot()
+        val current = player.currentMediaItemIndex
+        undo = {
+            if (player.currentMediaItemIndex==current && expected==snapshot()) reverse()
+            undo=null
+        }
+    }
+    fun remove(entries: List<Pair<Int,androidx.media3.common.MediaItem>>) {
+        val sorted = entries.sortedBy { it.first }
+        if(sorted.any { (i,item) -> i>=player.mediaItemCount || player.getMediaItemAt(i)!=item }) return
+        val original = player.playbackIndices()
+        val shuffled = player.shuffleModeEnabled
+        sorted.asReversed().forEach { player.removeMediaItem(it.first) }
+        offerUndo {
+            sorted.forEach { (i,item) -> player.addMediaItem(i,item) }
+            if(shuffled) source.reorder(player,original)
+        }
+    }
+    fun move(from:Int,to:Int) {
+        player.moveMediaItem(from,to)
+        offerUndo { player.moveMediaItem(to,from) }
     }
     DragRows(upcoming, true, { from,to ->
         val order = player.playbackIndices().toMutableList()
         val start = order.indexOf(player.currentMediaItemIndex)+1
         if (order.drop(start) == upcoming.map { it.first }) {
             if (player.shuffleModeEnabled) {
+                val original = order.toList()
                 order.add(start+to,order.removeAt(start+from))
-                player.applyPlaybackOrder(order)
-            } else player.moveMediaItem(upcoming[from].first,upcoming[to].first)
+                source.reorder(player,order)
+                offerUndo { source.reorder(player,original) }
+            } else move(upcoming[from].first,upcoming[to].first)
         }
     }, modifier.fillMaxWidth(), header = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(tr("A seguir", "Up next"),Modifier.weight(1f),fontWeight=FontWeight.Bold,fontSize=20.sp)
                 if(upcoming.isNotEmpty()) TextButton({
-                    upcoming.map { it.first }.sortedDescending().forEach { if(it<player.mediaItemCount) player.removeMediaItem(it) }
+                    remove(upcoming)
                 }) { Text(tr("Limpar próximas", "Clear upcoming")) }
+            }
+            Row(verticalAlignment=Alignment.CenterVertically) {
+                key(state.index,state.shuffle) { QueueTime(player,revision) }
+                undo?.let { reverse -> TextButton(reverse) { Text(tr("Desfazer","Undo")) } }
             }
             if(upcoming.isEmpty()) Text(tr("Use Tocar a seguir ou Adicionar à fila no menu de uma faixa.", "Choose Play next or Add to queue from a track menu."),Modifier.padding(vertical=12.dp))
     }) { i ->
@@ -199,10 +232,10 @@ private fun Queue(player: Player, state: Transport, revision: Int, modifier: Mod
                     if(player.playbackState==Player.STATE_IDLE) player.prepare()
                     player.play()
                 }.padding(10.dp)) { ItemTitle(entry.song().title,entry.song().artist) }
-                if(i>0 && !state.shuffle) IconButton({player.moveMediaItem(index,index-1)}) {
+                if(i>0 && !state.shuffle) IconButton({move(index,index-1)}) {
                     Icon(Icons.Default.KeyboardArrowUp,tr("Subir na fila", "Move up"))
                 }
-                IconButton({player.removeMediaItem(index)}) { Icon(Icons.Default.Close,tr("Remover da fila", "Remove from queue")) }
+                IconButton({remove(listOf(upcoming[i]))}) { Icon(Icons.Default.Close,tr("Remover da fila", "Remove from queue")) }
             }
     }
 }

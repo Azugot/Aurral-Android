@@ -58,7 +58,7 @@ internal fun DownloadArt(songs: List<Track>, modifier: Modifier) {
 
 @Composable
 @OptIn(ExperimentalFoundationApi::class)
-internal fun Downloads(screen: Screen, model:LibraryModel, open: (Int) -> Unit, play: (List<Track>,Int) -> Unit,
+internal fun Downloads(screen: Screen, model:LibraryModel, pinned:Set<String>, localMix:Boolean, open: (Int) -> Unit, play: (List<Track>,Int) -> Unit,
     remove: (Track) -> Unit, enqueue: (Track,Boolean) -> Unit, add: (Track) -> Unit) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("appearance",0) }
@@ -66,7 +66,7 @@ internal fun Downloads(screen: Screen, model:LibraryModel, open: (Int) -> Unit, 
     var alphabetical by remember { mutableStateOf(prefs.getBoolean("alphabetical",false)) }
     var filter by rememberSaveable { mutableIntStateOf(0) }
     val saved by model.saved.collectAsState()
-    val tiles = remember(screen,filter,alphabetical,english) { screen.tiles(filter,alphabetical) }
+    val tiles = remember(screen,filter,alphabetical,english,pinned) { screen.tiles(filter,alphabetical).sortedByDescending { it.id in pinned } }
     val songs = remember(tiles) { tiles.filter { it.group < 0 }.map { it.songs.first() } }
     val dark = MaterialTheme.colorScheme.isDark
     val green = if (dark) Color(0xFF91DC9E) else Color(0xFF17683D)
@@ -89,6 +89,10 @@ internal fun Downloads(screen: Screen, model:LibraryModel, open: (Int) -> Unit, 
                 alphabetical = !alphabetical
                 prefs.edit().putBoolean("alphabetical",alphabetical).apply()
             }) { Text(if (alphabetical) tr("↕  Nome", "↕  Name") else tr("↕  Recentes", "↕  Recent"),fontWeight = FontWeight.Bold) }
+            if(localMix) {
+                val mixing = (context.applicationContext as Aurral).mixing
+                FilterChip(mixing.enabled,{mixing.enable(!mixing.enabled)},{Text(tr("Mixagem","Mixing"))})
+            }
             Spacer(Modifier.weight(1f))
             Text(android.text.format.Formatter.formatShortFileSize(context,screen.bytes),style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
