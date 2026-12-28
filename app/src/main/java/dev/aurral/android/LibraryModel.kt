@@ -126,7 +126,6 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
     private val storageBusy get() = app.transfers.recovering || indexing?.isActive == true || batch?.isActive == true || app.playlistSync.busy
     val saved = MutableStateFlow<Map<String,Boolean>>(emptyMap())
     private var offlineIndex: Screen? = null
-    private var validated: Pair<Session,List<Pair<Track,Long>>>? = null
     private suspend fun updateGroups(session: Session) {
         offlineIndex = null
         val (known,index,entries) = withContext(Dispatchers.IO) {
@@ -138,7 +137,7 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
         if (app.session === session) {
             saved.value = known
             app.downloaded.value = index
-            validated = session to entries
+            app.validated = session to entries
             offlineIndex = null
         }
     }
@@ -234,7 +233,7 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
     }
     private fun clearNavigation() {
         offlineIndex = null
-        validated = null
+        app.validated = null
         indexing?.cancel()
         probe?.cancel()
         batch?.cancel()
@@ -579,7 +578,7 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
             return
         }
         if (current.kind == "offline") {
-            val valid = validated?.takeIf { it.first === session }?.second
+            val valid = app.validated?.takeIf { it.first === session }?.second
             val index = offlineIndex?.takeIf { it.session === session && it.includeEmpty == current.includeEmpty }
                 ?: withContext(Dispatchers.IO) {
                     // Read the saved descriptors. Background repair and playback check the actual content URIs.
@@ -588,7 +587,7 @@ class LibraryModel(application: Application) : AndroidViewModel(application) {
                     val songs = all.map { app.listening.display(session,it.first) }
                     Screen(session=session,tracks=songs,groups=files.cachedGroups(songs,current.includeEmpty),
                         savedDates=files.savedDates(songs),bytes=all.sumOf { it.second },includeEmpty=current.includeEmpty)
-                }.also { if(valid===validated?.second) offlineIndex = it }
+                }.also { if(valid===app.validated?.second) offlineIndex = it }
             val group = current.group.takeIf { it in index.groups.indices } ?: -1
             val selected = index.groups.getOrNull(group)
             val songs = selected?.tracks ?: index.tracks

@@ -19,6 +19,7 @@ internal class Offline(root: File, private val session: Session, context: androi
             if (shared?.exists(file) == false) 0 else File(dir,"bytes").readText().toLong()
         } else file.length()
     }
+    fun playable(song:Track) = runCatching { size(entry(song)) > 0 }.getOrDefault(false)
     fun repair() = shared?.repair(folder)==true
     suspend fun migrate(progress:(Int,Int)->Unit) = withContext(Dispatchers.IO) {
         repair()
@@ -264,12 +265,13 @@ internal class Offline(root: File, private val session: Session, context: androi
             .put("type",if(page.mix!=null) "Playlist" else page.parent?.releaseType.orEmpty()).put("rows",rows).toString())
         if(!tmp.renameTo(File(seen,digest(id)+".json"))) tmp.delete()
     }
-    fun cachedGroups(songs:List<Track>,includeEmpty:Boolean):List<SavedGroup> {
+    fun cachedGroups(songs:List<Track>,includeEmpty:Boolean,playlistsOnly:Boolean=false):List<SavedGroup> {
         val saved = localGroups(songs).associateBy { it.key }.toMutableMap()
         val byKey = songs.associateBy { it.key }
         val byId = songs.filter { it.id>0 }.associateBy { it.id }
         for (file in seen.listFiles().orEmpty().filter { it.extension=="json" }) runCatching {
             val data = JSONObject(file.readText())
+            if (playlistsOnly && data.text("type") != "Playlist") return@runCatching
             val rows = data.objects("rows")
             val local = mutableListOf<Track>()
             val entries = rows.map {
@@ -283,6 +285,7 @@ internal class Offline(root: File, private val session: Session, context: androi
                 saved[key]=SavedGroup(key,data.text("title"),local,releaseKind(data.text("type"),rows.size,false),
                     previous?.added ?: file.lastModified(),entries)
         }
+        if (playlistsOnly) return saved.values.filter { it.type == "Playlist" }
         val albums = songs.filter { it.albumId > 0 && it.album.isNotBlank() }.groupBy { it.albumId }
         for ((albumId, tracks) in albums) {
             val key = digest("album:$albumId")

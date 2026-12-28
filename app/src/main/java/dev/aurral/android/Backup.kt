@@ -273,6 +273,10 @@ private fun restoreLinks(context: Context, session: Session, tree: Uri): Pair<In
         if (!restored) remaining.put(item)
     }
     if (remaining.length() == 0) pending.delete() else pending.writeText(remaining.toString())
-    if (app.session === session) app.downloaded.value = offline.index(offline.list().map { it.first })
+    val entries = offline.list()
+    if (app.session === session) {
+        app.validated = session to entries
+        app.downloaded.value = offline.index(entries.map { it.first })
+    }
     return count to remaining.length()
 }

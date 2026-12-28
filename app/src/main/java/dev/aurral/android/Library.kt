@@ -174,13 +174,24 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
     val startRadio: (Track) -> Unit = { song ->
         if (route.selected) route.submit?.invoke(org.json.JSONObject().put("type", "start_radio")
             .put("first", song.remoteRow(session)).put("seed", song.seed()).put("label", song.title.take(200)))
-        else scope.launch {
-            val result = try { app.api.radio(session, song.seed(), listOf(song.id.toString())) }
+        else if (localJam || app.lounge.guest.active) showJamHint()
+        else if (player != null) scope.launch(kotlinx.coroutines.Dispatchers.Main.immediate) {
+            val before = player.currentMediaItem
+            val timeline = player.currentTimeline
+            val result = try { app.recommend(session,song,song,listOf(song)) }
                 catch (e: kotlinx.coroutines.CancellationException) { throw e }
                 catch (e: Exception) { notices.showSnackbar(message(e)); return@launch }
-            if (app.session === session && !route.selected) {
-                if (result.isEmpty()) notices.showSnackbar(tr("Sem recomendações.", "No recommendations."))
-                else playTracks(listOf(song) + result, 0)
+            if (app.session === session && !route.selected && player.currentMediaItem == before &&
+                player.sameRadioQueue(timeline) && !app.lounge.guest.active && app.lounge.room == null) {
+                if (result.tracks.isEmpty()) notices.showSnackbar(tr("Sem recomendações.", "No recommendations."))
+                else {
+                    player.shuffleModeEnabled = false
+                    player.repeatMode = Player.REPEAT_MODE_OFF
+                    val station = if (result.seedAvailable) listOf(result.seed) + result.tracks else result.tracks
+                    player.setMediaItems(station.map { result.item(session,it,false) })
+                    player.prepare()
+                    player.play()
+                }
             }
         }
     }
@@ -216,7 +227,7 @@ fun Library(screen: Screen, model: LibraryModel, player: Player?, theme: () -> U
     val swipes = QueueSwipes(queueAvailable && swipeQueue && (!guest.active || guest.room?.optBoolean("guestQueueEnabled")==true),
         queueAvailable && swipeNext && !guest.active)
     CompositionLocalProvider(LocalQueueSwipes provides swipes,LocalQueue provides queueTracks,LocalStyle provides style,LocalDownloads provides localKeys,
-        LocalTrackOptions provides TrackOptions(model, if (disconnected || player == null) null else startRadio)) {
+        LocalTrackOptions provides TrackOptions(model, if (player == null || (disconnected && route.selected)) null else startRadio)) {
     ArtworkProvider(session) {
     ThemedApp(tints,if (route.selected) route.cover else localArt) {
         Column(Modifier.widthIn(max = 820.dp).fillMaxSize()) {

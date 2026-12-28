@@ -11,6 +11,12 @@ private val suffix = Regex(
 )
 private val originalLabel = Regex("""(?:\s*[\[(]|\s+[-–—:])\s*(?:original(?: mix| version)?|versão original)\s*[\])]?\s*$""",RegexOption.IGNORE_CASE)
 
+internal fun Track.excludedVersion(vocals:Boolean, instruments:Boolean):Boolean {
+    if (!vocals && !instruments) return false
+    val marker = suffix.find(title) ?: return false
+    return if (marker.groupValues[1].startsWith("i",true)) instruments else vocals
+}
+
 internal suspend fun versionEdits(
     queue: List<Track>, local: List<Track>, vocals: Boolean, instruments: Boolean,
     online: Boolean, search: suspend (String) -> List<Track>?

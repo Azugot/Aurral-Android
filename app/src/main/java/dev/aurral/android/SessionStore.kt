@@ -33,6 +33,7 @@ class Aurral : Application() {
     internal val transfers = BackgroundDownloads(this)
     internal val playlistSync by lazy { PlaylistSync(this) }
     internal val listening = ListeningSync(this)
+    @Volatile internal var validated: Pair<Session,List<Pair<Track,Long>>>? = null
     internal val downloaded = kotlinx.coroutines.flow.MutableStateFlow<Map<String,java.io.File>>(emptyMap())
     internal val playlistAliases = java.util.concurrent.ConcurrentHashMap<String,String>()
     internal var radio: RadioEngine? = null
@@ -45,6 +46,7 @@ class Aurral : Application() {
             transfers.cancel()
             field?.let { DownloadRecovery(this,it).clear() }
             center.clear()
+            validated = null
             downloaded.value = emptyMap()
             playlistAliases.clear()
             field = value

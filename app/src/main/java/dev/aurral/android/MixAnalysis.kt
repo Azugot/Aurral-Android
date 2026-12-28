@@ -43,6 +43,10 @@ internal fun estimateTempo(peaks: List<Float>): Int {
 
 internal suspend fun Aurral.analysis(session: Session, track: Track, background: Boolean = false): Analysis? = withContext(Dispatchers.IO) {
     val url = track.stream(session.url).toString()
+    fun rememberTempo(result:Analysis):Analysis {
+        getSharedPreferences("radio-tempo-"+session.ownerKey,0).edit().putInt(track.key,result.bpm).apply()
+        return result
+    }
     val stored = Offline(noBackupFilesDir,session).resolve(url)
     val file = stored ?: (if (background) null else indexedAudio(url) ?: ahead.lookup(session,url))
         ?: return@withContext null
@@ -54,7 +58,7 @@ internal suspend fun Aurral.analysis(session: Session, track: Track, background:
             val input = java.io.DataInputStream(cache.readBytes().inputStream())
             val cues = Cues(input.readUTF(),input.readInt(),input.readInt())
             val peaks = input.readBytes().map { (it.toInt() and 255) / 255f }
-            return@withContext Analysis(peaks, estimateTempo(peaks), peaks.average().toFloat(), peaks.size * 10L,cues)
+            return@withContext rememberTempo(Analysis(peaks, estimateTempo(peaks), peaks.average().toFloat(), peaks.size * 10L,cues))
         }
         if (background && root.listFiles().orEmpty().size >= 256) return@withContext null
         val peaks = ArrayList<Float>()
@@ -98,7 +102,7 @@ internal suspend fun Aurral.analysis(session: Session, track: Track, background:
         } finally { temp.delete() }
         root.listFiles().orEmpty().filterNot { it.name.endsWith(".part") }.sortedByDescending { it.lastModified() }
             .drop(256).forEach { it.delete() }
-        Analysis(peaks,estimateTempo(peaks),peaks.average().toFloat(),peaks.size * 10L,cues)
+        rememberTempo(Analysis(peaks,estimateTempo(peaks),peaks.average().toFloat(),peaks.size * 10L,cues))
     } catch (e: CancellationException) { throw e }
     catch (_: Exception) { null }
 }

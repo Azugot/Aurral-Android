@@ -2,6 +2,7 @@ package dev.aurral.android
 
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
+import androidx.media3.common.Timeline
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.json.JSONArray
@@ -29,6 +30,14 @@ internal val MediaItem.automatic get() = mediaMetadata.extras?.getBoolean("autom
 
 internal fun Player.manualQueueEnd() = (currentMediaItemIndex + 1 until mediaItemCount)
     .firstOrNull { getMediaItemAt(it).automatic } ?: mediaItemCount
+
+// A prepared stream may update duration while recommendations are in flight.
+internal fun Player.sameRadioQueue(before: Timeline): Boolean {
+    if (before.windowCount != mediaItemCount) return false
+    if (before === currentTimeline) return true
+    val window = Timeline.Window()
+    return (0 until mediaItemCount).all { before.getWindow(it,window).mediaItem == getMediaItemAt(it) }
+}
 
 // Owned by PlaybackService so an album can continue after the screen locks.
 internal class RadioEngine(private val app: Aurral,private val player: Player): Player.Listener {
@@ -61,7 +70,7 @@ internal class RadioEngine(private val app: Aurral,private val player: Player): 
     private fun fill() {
         val song = player.currentMediaItem ?: return
         if (app.lounge.guest.active || !enabled.value || player.hasNextMediaItem() || player.repeatMode != Player.REPEAT_MODE_OFF ||
-            fetch?.isActive == true || attempted == song || app.api.assets?.offline == true) return
+            fetch?.isActive == true || attempted == song) return
         attempted = song
         start(true)
     }
@@ -72,18 +81,23 @@ internal class RadioEngine(private val app: Aurral,private val player: Player): 
         if (session == null || current == null || fetch?.isActive == true) { done?.invoke(false); return }
         val index = player.currentMediaItemIndex
         val count = player.mediaItemCount
-        val excluded = if (auto) (0 until count).map { player.getMediaItemAt(it).song().id.toString() }
-            else listOf(current.song().id.toString())
+        val timeline = player.currentTimeline
+        val playing = current.song()
+        val history = if (auto) player.playbackIndices().map { player.getMediaItemAt(it).song() } else listOf(playing)
+        val seedKey = if (auto) current.mediaMetadata.extras?.getString(RADIO_SEED) else null
+        val anchor = history.firstOrNull { it.key == seedKey } ?: playing
         val preparing = tr("Preparando rádio…", "Starting radio…")
         message.value = if (auto) "" else preparing
         fetch = scope.launch {
             var success = false
             try {
-                val results = app.api.radio(session,seed ?: current.song().seed(),excluded)
+                val batch = app.recommend(session,anchor,playing,history,seed)
                 if (app.session !== session || current != player.currentMediaItem || index != player.currentMediaItemIndex ||
-                    count != player.mediaItemCount || (auto && (!enabled.value || player.hasNextMediaItem()))) return@launch
-                if (results.isEmpty()) { message.value = tr("Sem novas recomendações.", "No new recommendations."); return@launch }
-                val items = results.map { it.copy(automatic=auto).media(session.url) }
+                    count != player.mediaItemCount || app.lounge.guest.active ||
+                    (auto && (!enabled.value || player.hasNextMediaItem() || player.repeatMode != Player.REPEAT_MODE_OFF))) return@launch
+                if (!player.sameRadioQueue(timeline)) return@launch
+                if (batch.tracks.isEmpty()) { message.value = tr("Sem novas recomendações.", "No new recommendations."); return@launch }
+                val items = batch.tracks.map { batch.item(session,it,auto) }
                 if (!auto) {
                     player.shuffleModeEnabled = false
                     player.repeatMode = Player.REPEAT_MODE_OFF

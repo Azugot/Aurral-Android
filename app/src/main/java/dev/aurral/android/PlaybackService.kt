@@ -121,7 +121,7 @@ fun Aurral.audioSources(): DataSource.Factory = DataSource.Factory {
             return@ResolvingDataSource spec.withUri(android.net.Uri.fromFile(cached!!))
         }
         val path = runCatching { local?.mediaUri() }.getOrNull()
-        val preferred = selectedLocal ?: app.playbackSource.useLocal(uri)
+        val preferred = selectedLocal ?: (spec.key == RADIO_LOCAL || app.playbackSource.useLocal(uri))
         val useLocal = preferred && path != null && (path.scheme != "content" || runCatching {
             app.contentResolver.openFileDescriptor(path,"r")?.use { it.statSize != 0L } == true
         }.getOrDefault(false))

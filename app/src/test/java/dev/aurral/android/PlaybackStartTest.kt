@@ -97,6 +97,47 @@ class PlaybackStartTest {
         }
     }
 
+    @Test fun radioFallbackPlaysSavedAudioAndUsesServerAgainOnRefill() {
+        val app = RuntimeEnvironment.getApplication() as Aurral
+        MockWebServer().use { server ->
+            val owner = Session(server.url("/"),"radio","token")
+            app.session = owner
+            app.api.blocked = false
+            val files = Offline(app.noBackupFilesDir,owner)
+            val seed = Track(1,2,"First","Band")
+            val song = Track(2,2,"Second","Band")
+            val audio = app.audioPlayer()
+            try {
+                server.enqueue(MockResponse().setHeader("Content-Type","audio/wav").setBody(testWave()))
+                server.enqueue(MockResponse().setResponseCode(503))
+                val batch = kotlinx.coroutines.runBlocking {
+                    files.download(app.api,owner,song)
+                    app.recommend(owner,seed,seed,listOf(seed))
+                }
+                assertTrue(batch.local)
+                assertFalse(batch.seedAvailable)
+                assertEquals(song.key,batch.tracks.single().key)
+                server.enqueue(MockResponse().setBody("""{"tracks":[{"libraryTrackId":3,"libraryAlbumId":2,"title":"Third","artist":"Band"}]}"""))
+                audio.setMediaItem(batch.item(owner,batch.tracks.single(),true))
+                audio.prepare()
+                val deadline = System.nanoTime()+TimeUnit.SECONDS.toNanos(10)
+                while (audio.playbackState != Player.STATE_READY && audio.playerError == null && System.nanoTime()<deadline) {
+                    ShadowLooper.idleMainLooper(20,TimeUnit.MILLISECONDS)
+                    Thread.sleep(5)
+                }
+                assertEquals(Player.STATE_READY,audio.playbackState)
+                assertEquals(2,server.requestCount)
+                val refill = kotlinx.coroutines.runBlocking { app.recommend(owner,seed,song,listOf(seed,song)) }
+                assertFalse(refill.local)
+                assertEquals("Third",refill.tracks.single().title)
+            } finally {
+                audio.release()
+                files.clear()
+                app.session=null
+            }
+        }
+    }
+
     private fun play(offline: Boolean, mixing: Boolean) {
         val app = RuntimeEnvironment.getApplication() as Aurral
         MockWebServer().use { server ->

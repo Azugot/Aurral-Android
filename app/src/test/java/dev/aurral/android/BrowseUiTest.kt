@@ -1089,6 +1089,65 @@ class BrowseUiTest {
         ui.onNodeWithContentDescription("Exibir grade").performClick()
         ui.onNodeWithText("Onda").assertExists()
     }
+    @Test fun startsRadioFromDownloadsMenuInOfflineMode() {
+        val app = RuntimeEnvironment.getApplication() as Aurral
+        val session = app.session!!
+        val files = Offline(app.noBackupFilesDir,session)
+        val song = Track(8,2,"Onda","Lua")
+        val second = Track(0,0,"Local","Lua",job="j")
+        try {
+            kotlinx.coroutines.runBlocking {
+                files.download(app.api,session,song)
+                files.download(app.api,session,second)
+            }
+            ui.runOnIdle {
+                app.validated = session to files.list()
+                model.offlineMode(true)
+            }
+            waitText("Downloads")
+            ui.onNodeWithText("Faixas").performScrollTo().performClick()
+            waitText("Local")
+            ui.onNodeWithContentDescription("Opções de Onda").performClick()
+            ui.onNodeWithText("Iniciar rádio").performScrollTo().performClick()
+            ui.waitUntil(5000) { ui.waitForIdle(); player.mediaItemCount == 2 }
+            ui.runOnIdle {
+                assertEquals(song.key,player.getMediaItemAt(0).mediaId)
+                assertEquals(second.key,player.getMediaItemAt(1).mediaId)
+            }
+        } finally {
+            ui.runOnIdle { player.stop(); app.api.blocked=false }
+            files.clear()
+        }
+    }
+
+    @Test fun offlineAutoplayUsesLocalJobAndPreservesManualTracks() {
+        val app = RuntimeEnvironment.getApplication() as Aurral
+        val session = app.session!!
+        val files = Offline(app.noBackupFilesDir,session)
+        val local = Track(0,0,"Local","Lua",job="j")
+        kotlinx.coroutines.runBlocking { files.download(app.api,session,local) }
+        val engine = ui.runOnIdle {
+            app.validated = null
+            app.api.blocked = true
+            player.setMediaItem(Track(8,2,"Onda","Lua").media(session.url))
+            RadioEngine(app,player).also { it.toggle(true) }
+        }
+        try {
+            ui.waitUntil(5000) { ui.waitForIdle(); player.mediaItemCount == 2 }
+            ui.runOnIdle {
+                assertEquals(local.key,player.getMediaItemAt(1).mediaId)
+                assertEquals(true,player.getMediaItemAt(1).automatic)
+                player.addMediaItem(1,Track(5,3,"Manual","Lua").media(session.url))
+                engine.toggle(false)
+                assertEquals(2,player.mediaItemCount)
+                assertEquals("Manual",player.getMediaItemAt(1).song().title)
+            }
+        } finally {
+            ui.runOnIdle { engine.close(); app.api.blocked=false }
+            files.clear()
+        }
+    }
+
     @Test fun togglesAutoplayAndPreservesManualQueue() {
         val app=RuntimeEnvironment.getApplication() as Aurral
         val session=app.session!!
